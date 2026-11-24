@@ -21,9 +21,9 @@ L1_MIN_WEEKS = 54
 # EMA higher than L1_R2_RISE_WEEKS ago.
 L1_R2_EMA_WEEKS = 21
 L1_R2_RISE_WEEKS = 2
-# L1-R1 breakdown cut: monthly stoch rolled over from overbought (K < D and max K over the
-# last L1_R1_MONTHS completed months >= L1_R1_OVERBOUGHT) AND weekly close below
-# EMA(L1_R1_EMA_WEEKS) for L1_R1_BELOW_WEEKS consecutive completed weeks.
+# L1-R1 breakdown cut: monthly stoch rolled over from overbought (K < D and max D over the
+# last L1_R1_MONTHS completed months >= L1_R1_OVERBOUGHT; Round 2 - was max K) AND weekly
+# close below EMA(L1_R1_EMA_WEEKS) for L1_R1_BELOW_WEEKS consecutive completed weeks.
 L1_R1_OVERBOUGHT = 80
 L1_R1_MONTHS = 4
 L1_R1_BELOW_WEEKS = 2
@@ -95,20 +95,28 @@ def _monthly_stoch_columns(df: pd.DataFrame, completed: pd.DataFrame) -> dict:
     """Monthly Stochastic for L1-R1, on completed calendar months only: months that ended
     before the month of the last completed weekly bar's date (so a month still in progress
     - or the month that bar itself falls in - never feeds it). mo_K/mo_D are the latest
-    completed month's readings, mo_Kmax4 the highest K over the last L1_R1_MONTHS completed
-    months. All None when the monthly stoch isn't computable (fewer than ~18 completed
-    months): L1-R1 can then never fire, which is the "False if not computable" rule."""
-    empty = {"mo_K": None, "mo_D": None, "mo_Kmax4": None}
+    completed month's readings. mo_Dmax4 (what L1-R1 reads, Round 2) is the highest D over
+    the last L1_R1_MONTHS completed months, taken over whichever of those D values exist -
+    D is a 3-month average of K, so it only starts at month 18 and a name with 18-20 months
+    has fewer than L1_R1_MONTHS of them. mo_Kmax4 (the Round 1 K-based reading, logged only
+    for l1_mroll_k) keeps its original all-months-present rule. All None when the latest K
+    or D doesn't exist (fewer than 18 completed months): L1-R1 can then never fire, which
+    is the "False if not computable" rule."""
+    empty = {"mo_K": None, "mo_D": None, "mo_Kmax4": None, "mo_Dmax4": None}
     month_start = completed["date"].iloc[-1].replace(day=1).normalize()
     prior = df[df["date"] < month_start]
     if prior.empty:
         return empty
     monthly = resample_ohlcv(prior, "ME")
     k, d = stochastic(monthly, *L1_R1_MONTHLY_STOCH)
-    k_tail = k.iloc[-L1_R1_MONTHS:]
-    if len(k_tail) < L1_R1_MONTHS or k_tail.isna().any() or pd.isna(d.iloc[-1]):
+    if pd.isna(k.iloc[-1]) or pd.isna(d.iloc[-1]):
         return empty
-    return {"mo_K": k.iloc[-1], "mo_D": d.iloc[-1], "mo_Kmax4": k_tail.max()}
+    k_tail = k.iloc[-L1_R1_MONTHS:]
+    k_max = k_tail.max() if len(k_tail) == L1_R1_MONTHS and not k_tail.isna().any() else None
+    return {
+        "mo_K": k.iloc[-1], "mo_D": d.iloc[-1], "mo_Kmax4": k_max,
+        "mo_Dmax4": d.iloc[-L1_R1_MONTHS:].max(),
+    }
 
 
 def _l1_columns(df: pd.DataFrame, weekly: pd.DataFrame) -> dict:
@@ -118,7 +126,7 @@ def _l1_columns(df: pd.DataFrame, weekly: pd.DataFrame) -> dict:
         return {
             "l1_ema50": None, "l1_ema50_4w_ago": None, "l1_completed_weeks": n,
             "l1_wclose": None, "wk_ema21": None, "wk_ema21_prior": None, "l1_below21_2w": False,
-            "mo_K": None, "mo_D": None, "mo_Kmax4": None,
+            "mo_K": None, "mo_D": None, "mo_Kmax4": None, "mo_Dmax4": None,
         }
     # EMA, not SMA: SMA50's week-over-week increment stays positive long after a sharp
     # reversal, until price drops below whatever closed 50 weeks ago - on a name like ARM

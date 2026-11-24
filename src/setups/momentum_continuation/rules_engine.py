@@ -22,6 +22,10 @@ breakdown cut (L1-R1) and a second pass route (L1-R2); the falling-knife guard (
 in gates.py's l2_signal; the RSI band and turn memory (L3-R1/R2) are computed in gates.py and
 read here; and Developing now needs a live trigger (S-R1) - an L1-pass row with no armed
 daily signal AND no weekly point lit *this week* is Monitored, flagged NO_LIVE_TRIGGER.
+
+2026-11-23 (Round 2, docs/Momentum_Continuation_V2_ChangeNote_R2_2026-11-23.md): L1-R1's "was
+overbought" test reads the monthly D line (max D over the last L1_R1_MONTHS months) instead of
+K; the old K-based reading is still logged as l1_mroll_k, never used.
 """
 
 from dataclasses import dataclass, field
@@ -99,19 +103,21 @@ def _py(value):
 
 def _l1_eval(latest) -> tuple[str, dict]:
     """(L1 state, the separately-logged pieces: l1_slope_pass, l1_r2_pass, l1_mroll,
-    l1_below21_2w, l1_r1_cut).
+    l1_mroll_k, l1_below21_2w, l1_r1_cut).
 
     L1 = PASS if (slope_pass or r2_pass) and not r1_cut, else FAIL:
       slope_pass (original test, zero tolerance): EMA50 higher than L1_LOOKBACK_WEEKS ago.
       r2_pass (L1-R2): weekly close above both EMA50 and EMA21, EMA21 rising over
         L1_R2_RISE_WEEKS.
       r1_cut (L1-R1 breakdown): monthly stoch rolled over from overbought (mK < mD and the
-        highest mK of the last L1_R1_MONTHS months >= L1_R1_OVERBOUGHT) AND the weekly close
-        below EMA21 for L1_R1_BELOW_WEEKS straight completed weeks. Releases on its own as
-        soon as either half stops being true. A missing monthly stoch (short history) means
-        no cut, never an error."""
+        highest mD of the last L1_R1_MONTHS months >= L1_R1_OVERBOUGHT - Round 2, was max
+        mK) AND the weekly close below EMA21 for L1_R1_BELOW_WEEKS straight completed
+        weeks. Releases on its own as soon as either half stops being true. A missing
+        monthly stoch (short history) means no cut, never an error.
+      l1_mroll_k: what l1_mroll would have been under the Round 1 K-based test. Logged for
+        comparison only - never feeds r1_cut or the L1 result."""
     pieces = {
-        "l1_slope_pass": False, "l1_r2_pass": False, "l1_mroll": False,
+        "l1_slope_pass": False, "l1_r2_pass": False, "l1_mroll": False, "l1_mroll_k": False,
         "l1_below21_2w": bool(latest.get("l1_below21_2w") or False), "l1_r1_cut": False,
     }
     completed_weeks = latest.get("l1_completed_weeks")
@@ -127,9 +133,12 @@ def _l1_eval(latest) -> tuple[str, dict]:
     if all(_finite(v) for v in (wclose, ema21, ema21_prior)):
         pieces["l1_r2_pass"] = bool(wclose > ema50 and wclose > ema21 and ema21 > ema21_prior)
 
-    mo_k, mo_d, mo_kmax = latest.get("mo_K"), latest.get("mo_D"), latest.get("mo_Kmax4")
+    mo_k, mo_d = latest.get("mo_K"), latest.get("mo_D")
+    mo_dmax, mo_kmax = latest.get("mo_Dmax4"), latest.get("mo_Kmax4")
+    if all(_finite(v) for v in (mo_k, mo_d, mo_dmax)):
+        pieces["l1_mroll"] = bool(mo_k < mo_d and mo_dmax >= L1_R1_OVERBOUGHT)
     if all(_finite(v) for v in (mo_k, mo_d, mo_kmax)):
-        pieces["l1_mroll"] = bool(mo_k < mo_d and mo_kmax >= L1_R1_OVERBOUGHT)
+        pieces["l1_mroll_k"] = bool(mo_k < mo_d and mo_kmax >= L1_R1_OVERBOUGHT)
     pieces["l1_r1_cut"] = pieces["l1_mroll"] and pieces["l1_below21_2w"]
 
     passed = (pieces["l1_slope_pass"] or pieces["l1_r2_pass"]) and not pieces["l1_r1_cut"]
@@ -205,14 +214,15 @@ def _macd_hist_steady_decline(latest) -> bool:
 
 
 def _log_columns(latest, l1_pieces: dict, score_now: int, no_live_trigger: bool) -> dict:
-    """The Round 1 daily-log columns (change note "Log additions"), stored under the row's
-    `diagnostics` so each new rule can be reviewed on its own."""
+    """The Round 1 and Round 2 daily-log columns (change notes' "Log additions"), stored
+    under the row's `diagnostics` so each new rule can be reviewed on its own."""
     return {
         **l1_pieces,
         "wk_ema21": _py(latest.get("wk_ema21")),
         "mo_K": _py(latest.get("mo_K")),
         "mo_D": _py(latest.get("mo_D")),
         "mo_Kmax4": _py(latest.get("mo_Kmax4")),
+        "mo_Dmax4": _py(latest.get("mo_Dmax4")),
         "l2_knife": bool(latest.get("l2_knife") or False),
         "stoch_pt_now": _points(latest, "stoch_pt_now"),
         "rsi_pt_now": _points(latest, "rsi_pt_now"),

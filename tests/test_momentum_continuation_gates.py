@@ -320,11 +320,13 @@ class TestL1R1R2Columns:
         last = add_continuation_indicators(_weekly_daily_df([100.0 + w for w in range(60)])).iloc[-1]  # ~14 months
         assert last["l1_completed_weeks"] >= L1_MIN_WEEKS
         assert pd.isna(last["mo_K"]) and pd.isna(last["mo_D"]) and pd.isna(last["mo_Kmax4"])
+        assert pd.isna(last["mo_Dmax4"])
 
     def test_monthly_stoch_is_computed_with_enough_history(self):
         last = add_continuation_indicators(_wiggly_daily_df(600)).iloc[-1]
         assert pd.notna(last["mo_K"]) and pd.notna(last["mo_D"])
         assert last["mo_Kmax4"] >= last["mo_K"]
+        assert last["mo_Dmax4"] >= last["mo_D"]
 
     def test_monthly_stoch_ignores_the_month_of_the_last_completed_weekly_bar(self):
         df = _wiggly_daily_df(600)
@@ -338,5 +340,5 @@ class TestL1R1R2Columns:
         mask = tampered["date"] >= month_start
         tampered.loc[mask, ["open", "high", "low", "close"]] = tampered.loc[mask, ["open", "high", "low", "close"]] * 3
         after = add_continuation_indicators(tampered).iloc[-1]
-        for col in ("mo_K", "mo_D", "mo_Kmax4"):
+        for col in ("mo_K", "mo_D", "mo_Kmax4", "mo_Dmax4"):
             assert after[col] == pytest.approx(before[col])

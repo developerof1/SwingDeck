@@ -58,6 +58,11 @@ Why: the Developing bucket was still too big with the wrong names (ASML/ADM brea
 monthly overbought stoch; ASO/BJ real recoveries flagged months late; AFRM a falling knife). Where
 this doc and the change note disagree, the change note wins.
 
+**Updated 2026-11-23: Round 2 (change note `Momentum_Continuation_V2_ChangeNote_R2_2026-11-23.md`), L1 only.**
+L1-R1's "was overbought" test reads monthly **D** instead of monthly **K**. No config changes: it reuses
+`L1_R1_OVERBOUGHT` (80) and `L1_R1_MONTHS` (4). The note's `rule_version` column was **not built** (Satwik's decision
+at build time); no `RULE_VERSION` constant exists.
+
 **New for this consolidation — see Part C's "Implementation requirement" for the full rationale:**
 add an **`L2_MIN_SESSIONS`** constant (pin the exact number; "~60" in Part B is a starting point, not
 final) plus a coded check that produces a real third output for L2, the same shape as L1's
@@ -100,7 +105,18 @@ below2 = wclose[-1] < ema21[-1] and wclose[-2] < ema21[-2]              # L1_R1_
 r1_cut = mroll and below2                                               # L1-R1, releases on its own when either half stops
 L1 = PASS if (slope_pass or r2_pass) and not r1_cut else FAIL           # NOT_EVALUABLE below L1_MIN_WEEKS, as before
 ```
-Each piece is logged separately (`l1_slope_pass, l1_r2_pass, l1_mroll, l1_below21_2w, l1_r1_cut`). A cut or
+**Round 2 (2026-11-23) replaces the `mroll` line above** (D, not K, for the "was overbought" test):
+```
+mroll   = (mK[-1] < mD[-1]) and (max(mD[-L1_R1_MONTHS:]) >= L1_R1_OVERBOUGHT)   # monthly stoch, completed months only; False if not computable
+mroll_k = (mK[-1] < mD[-1]) and (max(mK[-L1_R1_MONTHS:]) >= L1_R1_OVERBOUGHT)   # Round 1 test, logged as l1_mroll_k, never used
+```
+Everything else in L1 (`slope_pass`, `r2_pass`, `below2`, `r1_cut`, the result) is unchanged. A name is cut only while
+monthly K < D, monthly D was >= 80 in at least one of the last 4 completed months (exactly 80.0 counts), and the last two
+completed weekly closes are both under the weekly EMA21; it is kept as soon as any one stops being true.
+**Build decision (min history):** monthly D only exists from month 18, so a name with 18-20 completed months has fewer than
+4 D values in the window. `max(mD[-4:])` is taken over whichever of those exist (the cut needs only the latest monthly K and
+D, i.e. 18 months); below 18 months it is not computable and no cut. The K-based `l1_mroll_k` keeps the Round 1 rule (all 4
+K values present). Each piece is logged separately (`l1_slope_pass, l1_r2_pass, l1_mroll, l1_mroll_k, l1_below21_2w, l1_r1_cut`). A cut or
 failed L1 still renders `Trend ✗`; flags: `L1_FAILED`, plus `L1_BREAKDOWN` when `l1_r1_cut`.
 Known limits (do not "fix" without asking): evidence is five hand-picked names, in-sample; no hysteresis
 this round (log and review). **Parked, not built:** L1-R3 (higher-timeframe pass route, from BJ, untested)
@@ -222,6 +238,7 @@ Append one row per ticker per EOD to an append-only table (e.g. SQLite/parquet `
 wk_K, wk_K_prev, wk_K_prevprev, wk_D, wk_RSI, wk_RSI_prev, wk_hist, wk_hist_t1..wk_hist_tN, stoch_pts, rsi_pts, l3_provisional, flat_badge, macd_turning_badge`.
 
 **Round 1 log additions (2026-11-18):** `l1_slope_pass, l1_r2_pass, l1_mroll, l1_below21_2w, l1_r1_cut, wk_ema21, mo_K, mo_D, mo_Kmax4, l2_knife, stoch_pt_now, rsi_pt_now, score_now, no_live_trigger`.
+**Round 2 log additions (2026-11-23):** `mo_Dmax4` (max monthly D over the last `L1_R1_MONTHS` completed months, over the values that exist), `l1_mroll_k` (the Round 1 K-based `mroll`, log only). `l1_mroll` now holds the D-based value; `mo_K`, `mo_D`, `mo_Kmax4` unchanged. (`rule_version` from the note: not built.)
 No `mc_v2_daily_log` table exists yet; until it does these ride in each result row's `diagnostics` dict (results/*.json), alongside the row's `flags` list.
 
 **Add for this consolidation**: an `l2_state` (or equivalent) column distinguishing "evaluated,
@@ -248,7 +265,7 @@ Weekly bars are week-ending Friday; "prev" is the prior week.
 | AVGO L1 as of week 2026-10-16 *(pre-EMA50 switch, see above)* | SMA50 364.2 vs 364.0 -> PASS |
 | AVGO L1 as of week 2024-12-13 | NOT_EVALUABLE (about 50 completed weekly bars; the test file starts 2024-01-02, so 54 bars exist only from late Jan 2025) |
 
-**Round 1 acceptance table (2026-11-18, replay values, tolerance 0.1 on prices/indicators; a one-day difference around "armed" edges is acceptable, anything larger gets flagged).** Needs real price history, so it is a manual replay, not a unit test; the engine-level logic behind each row is covered by unit fixtures in `tests/test_momentum_continuation_rules_engine.py` (ASML/ADM cut, ASO R2 route, AFRM knife + no-trigger) and `tests/test_momentum_continuation_gates.py` (RSI band, turn memory, monthly bars).
+**Round 1 acceptance table (2026-11-18, replay values, tolerance 0.1 on prices/indicators; a one-day difference around "armed" edges is acceptable, anything larger gets flagged).** Needs real price history, so it is a manual replay, not a unit test; the engine-level logic behind each row is covered by unit fixtures in `tests/test_momentum_continuation_rules_engine.py` (ASO R2 route, AFRM knife + no-trigger; the ASML/ADM cut tests were removed in Round 2, see below) and `tests/test_momentum_continuation_gates.py` (RSI band, turn memory, monthly bars).
 
 | Case | Expected |
 |---|---|
@@ -261,6 +278,21 @@ Weekly bars are week-ending Friday; "prev" is the prior week.
 | ASO weekly 2026-11-13 | RSI 73.3 rising → `rsi_pt_now` 0 (above 60); row shows RSI ✗. |
 | BJ weekly (latest) | RSI ~69.5 rising → `rsi_pt_now` 0. |
 | AFRM daily 2026-11-18 | Close 58.91, daily EMA21 ~67.8, ATR ~3–3.5 → `l2_knife` True, Daily ✗, weekly score 0 → Monitored with `NO_LIVE_TRIGGER`. |
+
+**Round 2 unit fixtures (2026-11-23, L1-R1 on monthly D).** Run as unit tests in `tests/test_momentum_continuation_rules_engine.py::TestRound2Fixtures`: the monthly K/D lists are fed by monkeypatching `gates.stochastic`, through the real `_monthly_stoch_columns` and `_l1_eval`. Common inputs: ema50 73.61 (73.40 four weeks earlier), wclose 72.90 / 69.97, ema21 78.14 / 78.66, mK 74.50. All pass.
+
+| # | Check | Inputs | Expected | Result |
+|---|---|---|---|---|
+| 1 | Name gets cut off | `mD[-4:]` 79.0, 82.1, 80.4, 77.60 | cut, L1 FAIL | pass |
+| 1a | D never reached 80 | 76.0, 78.0, 79.5, 77.60 | no cut, PASS | pass |
+| 1b | K above D | as #1, mK 78.0 | no cut, PASS | pass |
+| 1c | Close back above EMA21 | as #1, wclose 79.00 | no cut, PASS | pass |
+| 2 | D, not K | mK 85.0, 84.0, 76.0, 74.50; mD 78.0, 79.5, 78.8, 77.60 | no cut, PASS; `l1_mroll_k` True | pass |
+| 3a | Window edge, inside | 80.0, 79.0, 78.0, 77.60 | cut, FAIL | pass |
+| 3b | Window edge, outside | `mD[-5:]` 82.0, 79.0, 78.0, 77.8, 77.60 | no cut, PASS | pass |
+| 4 | Stays cut while D falls through 80 | 84.0, 81.0, 77.0, 74.0; mK 70.0 | cut, FAIL | pass |
+
+Added at build time for the min-history decision (not in the note): a 20-month name (D window `[nan, 82.0, 80.4, 77.60]`) is cut; an 18-month name with a single D value of 81.0 is cut; no latest D means not computable and no cut; `mo_Kmax4` stays None when any of its 4 K values is missing. The Round 1 ASML/ADM unit tests were removed (they fed max K and the note gives no monthly D history for those names). **The real-name replay of ASML/ADM under the D-based test was not run**: it needs price history that is not in the repo, and those names may no longer be cut. The Round 1 acceptance rows for ASML/ADM above are K-based and need re-running with D.
 
 Reference clusters from the replay (not exact tests, because the live "armed" window is rolling; scores below are the
 replay-era /5 incl. MACD — read as "full score" against whichever weights were live at replay time, not reproducible
