@@ -223,7 +223,7 @@ def _log_columns(latest, l1_pieces: dict, score_now: int, no_live_trigger: bool)
         "mo_D": _py(latest.get("mo_D")),
         "mo_Kmax4": _py(latest.get("mo_Kmax4")),
         "mo_Dmax4": _py(latest.get("mo_Dmax4")),
-        "l2_knife": bool(latest.get("l2_knife") or False),
+        "l2_knife_guard": bool(latest.get("l2_knife_guard") or False),
         "stoch_pt_now": _points(latest, "stoch_pt_now"),
         "rsi_pt_now": _points(latest, "rsi_pt_now"),
         "score_now": score_now,

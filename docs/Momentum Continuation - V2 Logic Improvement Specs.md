@@ -136,7 +136,7 @@ armed(t) = l2_age(t) is not None and l2_age(t) <= ARMED_MAX_AGE
 knife(t)     = Close[t] < EMA21[t] - L2_KNIFE_ATR_K * ATR14[t]          # daily EMA21 (not EMAref)
 l2_signal(t) = any(prox[t-2..t]) and any(cross[t-2..t]) and not knife(t)
 ```
-Everything else in L2 (proximity, cross, 3-session grace, armed age <= 5) is unchanged; `l2_knife` is logged.
+Everything else in L2 (proximity, cross, 3-session grace, armed age <= 5) is unchanged; `l2_knife_guard` is logged.
 It removes roughly 41-46% of raw daily-signal days on the three CSV names; the outcome effect isn't measured yet.
 
 Each of the two inputs only needs to be true on some day in the last 3 sessions; they need not coincide.
@@ -237,7 +237,7 @@ Append one row per ticker per EOD to an append-only table (e.g. SQLite/parquet `
 `date, ticker, close, status, label, score, l1_state, ema50, ema50_4w_ago, ema50_4w_pct, l2_prox_any3, l2_cross_any3, l2_signal, l2_age, armed,
 wk_K, wk_K_prev, wk_K_prevprev, wk_D, wk_RSI, wk_RSI_prev, wk_hist, wk_hist_t1..wk_hist_tN, stoch_pts, rsi_pts, l3_provisional, flat_badge, macd_turning_badge`.
 
-**Round 1 log additions (2026-11-18):** `l1_slope_pass, l1_r2_pass, l1_mroll, l1_below21_2w, l1_r1_cut, wk_ema21, mo_K, mo_D, mo_Kmax4, l2_knife, stoch_pt_now, rsi_pt_now, score_now, no_live_trigger`.
+**Round 1 log additions (2026-11-18):** `l1_slope_pass, l1_r2_pass, l1_mroll, l1_below21_2w, l1_r1_cut, wk_ema21, mo_K, mo_D, mo_Kmax4, l2_knife_guard, stoch_pt_now, rsi_pt_now, score_now, no_live_trigger`.
 **Round 2 log additions (2026-11-23):** `mo_Dmax4` (max monthly D over the last `L1_R1_MONTHS` completed months, over the values that exist), `l1_mroll_k` (the Round 1 K-based `mroll`, log only). `l1_mroll` now holds the D-based value; `mo_K`, `mo_D`, `mo_Kmax4` unchanged. (`rule_version` from the note: not built.)
 No `mc_v2_daily_log` table exists yet; until it does these ride in each result row's `diagnostics` dict (results/*.json), alongside the row's `flags` list.
 
@@ -273,11 +273,11 @@ Weekly bars are week-ending Friday; "prev" is the prior week.
 | ASML historical R1 cuts | 2020-03-20→03-27, 2021-10-08, 2021-12-03→12-17, 2023-09-01→09-08, 2024-07-26 (2020-03 is a known false positive, accepted). |
 | ADM weekly 2026-11-06 and 11-13 | `l1_r1_cut` True, L1 FAIL. 11-13: close 72.90, EMA21 78.14, EMA50 73.61 (73.40 four weeks earlier), mK 74.50, mD 77.60, max K 83.31. |
 | ASO weekly 2026-10-09 | `l1_r2_pass` True (close 53.49, EMA50 50.44, EMA21 49.62 rising), L1 PASS. |
-| ASO daily 2026-10-09 to ~10-14 | Armed (signal 10-02 to 10-07), stoch point carried from the 09-08 to 09-11 turn, RSI point lit → Qualified at ~$53.5–55.8. `l2_knife` False on 10-02 to 10-07. |
+| ASO daily 2026-10-09 to ~10-14 | Armed (signal 10-02 to 10-07), stoch point carried from the 09-08 to 09-11 turn, RSI point lit → Qualified at ~$53.5–55.8. `l2_knife_guard` False on 10-02 to 10-07. |
 | ASO weekly turn, week of 2026-09-07 | `rsi_pt_now` 2 on 09-09 (RSI 52.8, prev 39.2), 09-10 (57.5), 09-11 (59.0); stoch point lit 09-08 to 09-11; L1 still FAIL that week → Monitored. |
 | ASO weekly 2026-11-13 | RSI 73.3 rising → `rsi_pt_now` 0 (above 60); row shows RSI ✗. |
 | BJ weekly (latest) | RSI ~69.5 rising → `rsi_pt_now` 0. |
-| AFRM daily 2026-11-18 | Close 58.91, daily EMA21 ~67.8, ATR ~3–3.5 → `l2_knife` True, Daily ✗, weekly score 0 → Monitored with `NO_LIVE_TRIGGER`. |
+| AFRM daily 2026-11-18 | Close 58.91, daily EMA21 ~67.8, ATR ~3–3.5 → `l2_knife_guard` True, Daily ✗, weekly score 0 → Monitored with `NO_LIVE_TRIGGER`. |
 
 **Round 2 unit fixtures (2026-11-23, L1-R1 on monthly D).** Run as unit tests in `tests/test_momentum_continuation_rules_engine.py::TestRound2Fixtures`: the monthly K/D lists are fed by monkeypatching `gates.stochastic`, through the real `_monthly_stoch_columns` and `_l1_eval`. Common inputs: ema50 73.61 (73.40 four weeks earlier), wclose 72.90 / 69.97, ema21 78.14 / 78.66, mK 74.50. All pass.
 

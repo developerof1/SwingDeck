@@ -71,7 +71,7 @@ BASELINE_ROW = {
     "mo_D": 55.0,
     "mo_Kmax4": 70.0,
     "mo_Dmax4": 65.0,
-    "l2_knife": False,
+    "l2_knife_guard": False,
 }
 
 
@@ -563,10 +563,10 @@ class TestAfrmFallingKnife:
         # AFRM daily 2026-11-18: close 58.91 far below EMA21 ~67.8 (ATR ~3-3.5) -> knife, so
         # gates.py leaves l2_signal False; weekly score 0 -> no live trigger -> Monitored.
         df = _df(overrides=_not_armed(
-            l2_knife=True, close=58.91, stoch_pt_now=0, rsi_pt_now=0, stoch_pts_mem=0, rsi_pts_mem=0,
+            l2_knife_guard=True, close=58.91, stoch_pt_now=0, rsi_pt_now=0, stoch_pts_mem=0, rsi_pts_mem=0,
         ))
         result = evaluate_stock("TEST", df)
-        assert result.diagnostics["l2_knife"] is True
+        assert result.diagnostics["l2_knife_guard"] is True
         assert result.armed is False
         assert result.status == STATUS_MONITORED
         assert result.flags == ["NO_LIVE_TRIGGER"]
@@ -579,7 +579,7 @@ class TestLogColumns:
         result = evaluate_stock("TEST", _df())
         expected = {
             "l1_slope_pass", "l1_r2_pass", "l1_mroll", "l1_mroll_k", "l1_below21_2w", "l1_r1_cut",
-            "wk_ema21", "mo_K", "mo_D", "mo_Kmax4", "mo_Dmax4", "l2_knife", "stoch_pt_now", "rsi_pt_now", "score_now",
+            "wk_ema21", "mo_K", "mo_D", "mo_Kmax4", "mo_Dmax4", "l2_knife_guard", "stoch_pt_now", "rsi_pt_now", "score_now",
             "no_live_trigger",
         }
         assert expected <= set(result.diagnostics)

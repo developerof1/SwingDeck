@@ -257,8 +257,8 @@ def add_continuation_indicators(df: pd.DataFrame) -> pd.DataFrame:
     cross_recent = df["cross_day"].astype(int).rolling(L2_GRACE, min_periods=1).max().astype(bool)
     # L2-R1 falling-knife guard: a signal day is void when Close sits more than
     # L2_KNIFE_ATR_K ATRs below the daily EMA21 (NaN ATR/EMA -> comparison False -> no knife).
-    df["l2_knife"] = df["close"] < df["ema_21"] - L2_KNIFE_ATR_K * df["atr_14"]
-    df["l2_signal"] = prox_recent & cross_recent & ~df["l2_knife"]
+    df["l2_knife_guard"] = df["close"] < df["ema_21"] - L2_KNIFE_ATR_K * df["atr_14"]
+    df["l2_signal"] = prox_recent & cross_recent & ~df["l2_knife_guard"]
 
     weekly = _weekly_series(df)
     for key, value in {**_l1_columns(df, weekly), **_l3_columns(weekly), **_l3_turn_columns(df, weekly)}.items():

@@ -179,16 +179,16 @@ class TestL2KnifeGuard:
     def test_knife_flag_matches_the_formula(self):
         result = add_continuation_indicators(_wiggly_daily_df())
         expected = result["close"] < result["ema_21"] - L2_KNIFE_ATR_K * result["atr_14"]
-        pd.testing.assert_series_equal(result["l2_knife"], expected, check_names=False)
+        pd.testing.assert_series_equal(result["l2_knife_guard"], expected, check_names=False)
 
     def test_a_knife_day_voids_an_otherwise_valid_signal(self):
         result = add_continuation_indicators(_wiggly_daily_df())
         prox = result["prox_day"].astype(int).rolling(L2_GRACE, min_periods=1).max().astype(bool)
         cross = result["cross_day"].astype(int).rolling(L2_GRACE, min_periods=1).max().astype(bool)
         raw = prox & cross
-        assert (raw & result["l2_knife"]).any(), "fixture must contain a signal that the guard actually voids"
-        pd.testing.assert_series_equal(result["l2_signal"], raw & ~result["l2_knife"], check_names=False)
-        assert not (result["l2_signal"] & result["l2_knife"]).any()
+        assert (raw & result["l2_knife_guard"]).any(), "fixture must contain a signal that the guard actually voids"
+        pd.testing.assert_series_equal(result["l2_signal"], raw & ~result["l2_knife_guard"], check_names=False)
+        assert not (result["l2_signal"] & result["l2_knife_guard"]).any()
 
 
 class TestL3Points:
