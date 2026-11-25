@@ -44,6 +44,27 @@ ARMED_MAX_AGE = 5
 # L2-R1 falling-knife guard: no daily signal on a day when Close < EMA21 - K * ATR14.
 L2_KNIFE_ATR_K = 1.0
 
+# Shadow L2, "confirmed pullback" (Round 2, change note 2026-11-24). Computed and logged
+# only - nothing here feeds l2_signal, armed or status. All provisional. ATR is atr_14.
+# L2S-R1 pullback: Close at least L2S_PB_ATR_K ATRs below the highest close of the last
+# L2S_PB_LOOKBACK sessions, on any of the last L2S_PB_MEMORY sessions.
+L2S_PB_LOOKBACK = 30
+L2S_PB_ATR_K = 3.5
+L2S_PB_MEMORY = 5
+# L2S-R2 support zones: swing lows confirmed by L2S_SUP_PIVOT_BARS sessions each side,
+# within L2S_SUP_LOOKBACK sessions, grouped when neighbouring prices are no more than
+# L2S_SUP_CLUSTER_ATR ATRs apart, each group padded by L2S_SUP_PAD_ATR ATRs.
+L2S_SUP_PIVOT_BARS = 5
+L2S_SUP_LOOKBACK = 250
+L2S_SUP_CLUSTER_ATR = 0.5
+L2S_SUP_PAD_ATR = 0.25
+L2S_SUP_MIN_TOUCHES = 2
+# L2S-R3: a touch is cancelled by a close this many ATRs below its zone's bottom, and
+# otherwise confirms for L2S_CONFIRM_SESSIONS sessions (touch day included).
+L2S_SUP_CANCEL_ATR = 1.0
+L2S_CONFIRM_SESSIONS = 5
+L2S_MIN_SESSIONS = 260
+
 L3_MIN_WEEKS = 40
 L3_STOCH = (14, 3, 3)
 L3_RSI_N = 14
@@ -224,11 +245,103 @@ def _l3_turn_columns(df: pd.DataFrame, weekly: pd.DataFrame) -> dict:
     }
 
 
+def _l2s_pullback(close: pd.Series, atr14: pd.Series) -> tuple[pd.Series, pd.Series, pd.Series]:
+    """L2S-R1: (ref_high, dip, pb_active) per session. ref_high is the highest close of the
+    last L2S_PB_LOOKBACK sessions, today included; a close exactly at the threshold is a dip."""
+    ref_high = close.rolling(L2S_PB_LOOKBACK).max()
+    dip = close <= ref_high - L2S_PB_ATR_K * atr14
+    pb_active = dip.astype(int).rolling(L2S_PB_MEMORY, min_periods=1).max().astype(bool)
+    return ref_high, dip, pb_active
+
+
+def _l2s_pivot_lows(lows: list[float]) -> list[int]:
+    """L2S-R2 swing lows: indices whose Low is the lowest of the L2S_SUP_PIVOT_BARS sessions
+    each side. The right side must be complete; at the very start of the data the left side
+    is whatever exists (build decision, so fixtures 3 and 4 hold). Of equal lows sharing a
+    window only the earliest qualifying one counts. Each pivot depends only on data up to
+    i + L2S_SUP_PIVOT_BARS, so later sessions never repaint it."""
+    bars = L2S_SUP_PIVOT_BARS
+    pivots: list[int] = []
+    latest_at_price: dict[float, int] = {}  # low -> latest earlier qualifying index
+    for i in range(len(lows) - bars):
+        low = lows[i]
+        if low != min(lows[max(0, i - bars) : i + bars + 1]):
+            continue
+        if low not in latest_at_price or i - latest_at_price[low] > bars:
+            pivots.append(i)
+        latest_at_price[low] = i
+    return pivots
+
+
+def _l2s_usable_pivots(pivots: list[int], t: int) -> list[int]:
+    """The pivots confirmed by session t and no older than L2S_SUP_LOOKBACK sessions."""
+    return [i for i in pivots if i + L2S_SUP_PIVOT_BARS <= t and t - i <= L2S_SUP_LOOKBACK]
+
+
+def _l2s_valid_zones(pivot_prices: list[float], atr_value: float) -> list[dict]:
+    """Chain-links the pivot lows into price groups (a gap above L2S_SUP_CLUSTER_ATR ATRs
+    starts a new one) and returns the zones with at least L2S_SUP_MIN_TOUCHES pivots,
+    lowest first, each as {"bottom", "top", "touches"}."""
+    groups: list[list[float]] = []
+    for price in sorted(pivot_prices):
+        if groups and price - groups[-1][-1] <= L2S_SUP_CLUSTER_ATR * atr_value:
+            groups[-1].append(price)
+        else:
+            groups.append([price])
+    pad = L2S_SUP_PAD_ATR * atr_value
+    return [
+        {"bottom": group[0] - pad, "top": group[-1] + pad, "touches": len(group)}
+        for group in groups
+        if len(group) >= L2S_SUP_MIN_TOUCHES
+    ]
+
+
+def _l2s_support_zone(zones: list[dict], low: float, close: float, pb_active: bool) -> dict | None:
+    """The zone a session is "at support" on: during a pullback, the low reaches the zone and
+    the close holds at or above its bottom. Lowest bottom wins; None if not at support."""
+    if not pb_active:
+        return None
+    hits = [z for z in zones if low <= z["top"] and close >= z["bottom"]]
+    return min(hits, key=lambda z: z["bottom"]) if hits else None
+
+
+def _l2s_columns(df: pd.DataFrame) -> dict[str, pd.Series]:
+    """Per-session shadow-L2 inputs. Zones and touches are only built for the last
+    L2S_CONFIRM_SESSIONS sessions (all rules_engine reads), each as of its own session:
+    pivots confirmed by then and that day's ATR. That keeps a touch's cancel level fixed
+    from the touch day on without storing state between nights."""
+    ref_high, dip, pb_active = _l2s_pullback(df["close"], df["atr_14"])
+    lows = df["low"].tolist()
+    pivots = _l2s_pivot_lows(lows)
+
+    n_zones = pd.Series(0, index=df.index)
+    at_support = pd.Series(False, index=df.index)
+    bottom, top, touches, cancel = (pd.Series(float("nan"), index=df.index) for _ in range(4))
+    for t in range(max(0, len(df) - L2S_CONFIRM_SESSIONS), len(df)):
+        atr_t = df["atr_14"].iloc[t]
+        zones = _l2s_valid_zones([lows[i] for i in _l2s_usable_pivots(pivots, t)], atr_t)
+        n_zones.iloc[t] = len(zones)
+        zone = _l2s_support_zone(zones, lows[t], df["close"].iloc[t], pb_active.iloc[t])
+        if zone is None:
+            continue
+        at_support.iloc[t] = True
+        bottom.iloc[t], top.iloc[t], touches.iloc[t] = zone["bottom"], zone["top"], zone["touches"]
+        cancel.iloc[t] = zone["bottom"] - L2S_SUP_CANCEL_ATR * atr_t
+
+    return {
+        "l2s_ref_high": ref_high, "l2s_dip": dip, "l2s_pb_active": pb_active,
+        "l2s_n_valid_zones": n_zones, "l2s_at_support": at_support,
+        "l2s_touch_bottom": bottom, "l2s_touch_top": top, "l2s_touch_count": touches,
+        "l2s_touch_cancel": cancel,
+    }
+
+
 def add_continuation_indicators(df: pd.DataFrame) -> pd.DataFrame:
     """Indicators for the Momentum Continuation setup: daily atr_14/ema_8/ema_21 and the
     derived ema_ref/prox_day (L2 ATR-proximity leg), daily Stochastic(14,3,3) and the
     derived cross_day (L2 crossover leg), l2_signal (prox_day AND cross_day, each true on
-    any of the last L2_GRACE sessions, independently), plus the weekly-derived L1/L3
+    any of the last L2_GRACE sessions, independently), the shadow-L2 l2s_* columns
+    (logged only), plus the weekly-derived L1/L3
     readings (same value on every row - only the latest row's is ever read, see
     rules_engine.evaluate_stock) and the flattening badge's inputs.
     """
@@ -259,6 +372,9 @@ def add_continuation_indicators(df: pd.DataFrame) -> pd.DataFrame:
     # L2_KNIFE_ATR_K ATRs below the daily EMA21 (NaN ATR/EMA -> comparison False -> no knife).
     df["l2_knife_guard"] = df["close"] < df["ema_21"] - L2_KNIFE_ATR_K * df["atr_14"]
     df["l2_signal"] = prox_recent & cross_recent & ~df["l2_knife_guard"]
+
+    for key, series in _l2s_columns(df).items():
+        df[key] = series
 
     weekly = _weekly_series(df)
     for key, value in {**_l1_columns(df, weekly), **_l3_columns(weekly), **_l3_turn_columns(df, weekly)}.items():

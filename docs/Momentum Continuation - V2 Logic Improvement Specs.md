@@ -63,6 +63,17 @@ L1-R1's "was overbought" test reads monthly **D** instead of monthly **K**. No c
 `L1_R1_OVERBOUGHT` (80) and `L1_R1_MONTHS` (4). The note's `rule_version` column was **not built** (Satwik's decision
 at build time); no `RULE_VERSION` constant exists.
 
+**Updated 2026-11-24: Round 2, L2 part (change note
+`Momentum_Continuation_V2_ChangeNote_Round2_L2_2026-11-24.md`).** Adds a **shadow L2** (§5A), logged only; no status,
+label, badge or dashboard change. Also renames the daily knife-guard column to `l2_knife_guard`. `rule_version` not
+built. New config (all provisional):
+```python
+L2S_PB_LOOKBACK=30, L2S_PB_ATR_K=3.5, L2S_PB_MEMORY=5,
+L2S_SUP_PIVOT_BARS=5, L2S_SUP_LOOKBACK=250, L2S_SUP_CLUSTER_ATR=0.5, L2S_SUP_PAD_ATR=0.25, L2S_SUP_MIN_TOUCHES=2,
+L2S_SUP_CANCEL_ATR=1.0, L2S_CONFIRM_SESSIONS=5,
+L2S_MIN_SESSIONS=260,
+```
+
 **New for this consolidation — see Part C's "Implementation requirement" for the full rationale:**
 add an **`L2_MIN_SESSIONS`** constant (pin the exact number; "~60" in Part B is a starting point, not
 final) plus a coded check that produces a real third output for L2, the same shape as L1's
@@ -145,6 +156,39 @@ Each of the two inputs only needs to be true on some day in the last 3 sessions;
 **Not yet formalized — see the new `L2_MIN_SESSIONS` requirement under Config above**: this section
 has never defined what happens when there isn't enough daily history to compute ATR/EMA/stoch at
 all. Add that check here.
+
+## 5A. Shadow L2: "confirmed pullback" (Round 2, 2026-11-24; logged only)
+Runs beside §5 for every ticker, independent of L1. **It changes no status, `armed`, label or badge**; §5 keeps driving
+status until the L3 part of Round 2. Two questions: has price dipped meaningfully, and is the dip sitting on a support
+zone that has not broken. The daily stoch cross, sloping trendlines and moving-average support are deliberately absent.
+Daily adjusted bars, completed sessions only; ATR14 per §3; every window includes the current session `t`.
+```
+if sessions < L2S_MIN_SESSIONS: l2s_state = NOT_EVALUABLE; all other l2s outputs null
+
+# L2S-R1 pullback
+ref_high[t]  = max(Close over the last L2S_PB_LOOKBACK sessions)
+dip[t]       = Close[t] <= ref_high[t] - L2S_PB_ATR_K * ATR14[t]         # equal counts
+pb_active[t] = any dip in the last L2S_PB_MEMORY sessions
+
+# L2S-R2 support zones, rebuilt per day with that day's ATR14
+pivot_low(i)   = Low[i] == min(Low[i-5 .. i+5])    # L2S_SUP_PIVOT_BARS; of equal lows in a window the earliest pivot counts
+                 # all 5 bars after i are required; at the start of the data, "before" is whatever exists
+usable on t    = i + L2S_SUP_PIVOT_BARS <= t and t - i <= L2S_SUP_LOOKBACK
+groups         = sorted usable pivot lows, new group when the gap > L2S_SUP_CLUSTER_ATR * ATR14[t]   # chain-linked
+valid zone     = touches >= L2S_SUP_MIN_TOUCHES; bottom/top = min/max of group -/+ L2S_SUP_PAD_ATR * ATR14[t]
+at_support[t]  = pb_active[t] and a valid zone has Low[t] <= top and Close[t] >= bottom   # lowest bottom wins
+cancel_level[t] = bottom - L2S_SUP_CANCEL_ATR * ATR14[t]                  # fixed on the touch day
+
+# L2S-R3 confirmation
+touch s counts on t = at_support[s], s within the last L2S_CONFIRM_SESSIONS, no Close < cancel_level[s] in (s, t]
+l2s_confirmed = any touch counts;  l2s_age = sessions since the latest counting touch
+sup_broken    = not l2s_confirmed and some touch in the window was closed below its cancel_level
+
+state (first match): NOT_EVALUABLE, CONFIRMED, CANCELLED (sup_broken), PULLBACK_NO_SUPPORT (pb_active), NO_PULLBACK
+```
+Nothing is stored between nights: each recent session's zones and cancel level are recomputed using only data up to that
+session. Pivot, zone and pullback inputs are in `gates.py` (`_l2s_*`); confirmation and state are in
+`rules_engine._l2s_eval`. Zone edges can move slightly night to night (they use the evaluation day's ATR).
 
 ## 6. L3: weekly confirmation score (every ticker with L1 == PASS)
 Build the **current weekly bar** from Monday's open through today's close (High = max high so far, Low = min low so far, Close = today's close). `prev` = the last completed weekly bar. On the last session of the week the current bar equals the completed bar.
@@ -239,6 +283,7 @@ wk_K, wk_K_prev, wk_K_prevprev, wk_D, wk_RSI, wk_RSI_prev, wk_hist, wk_hist_t1..
 
 **Round 1 log additions (2026-11-18):** `l1_slope_pass, l1_r2_pass, l1_mroll, l1_below21_2w, l1_r1_cut, wk_ema21, mo_K, mo_D, mo_Kmax4, l2_knife_guard, stoch_pt_now, rsi_pt_now, score_now, no_live_trigger`.
 **Round 2 log additions (2026-11-23):** `mo_Dmax4` (max monthly D over the last `L1_R1_MONTHS` completed months, over the values that exist), `l1_mroll_k` (the Round 1 K-based `mroll`, log only). `l1_mroll` now holds the D-based value; `mo_K`, `mo_D`, `mo_Kmax4` unchanged. (`rule_version` from the note: not built.)
+**Round 2 L2 log additions (2026-11-24, shadow L2 §5A):** `l2s_state, l2s_confirmed, l2s_age, pb_ref_high, pb_dip, pb_active, pb_depth_atr, sup_n_valid_zones, sup_at_support, sup_zone_bottom, sup_zone_top, sup_zone_touches, sup_cancel_level, sup_broken`. `pb_depth_atr` = `(ref_high - Close) / ATR14`. The `sup_zone_*` and `sup_cancel_level` columns describe the latest counting touch (null when none). `l2_knife` was renamed `l2_knife_guard`. (`rule_version`: not built.)
 No `mc_v2_daily_log` table exists yet; until it does these ride in each result row's `diagnostics` dict (results/*.json), alongside the row's `flags` list.
 
 **Add for this consolidation**: an `l2_state` (or equivalent) column distinguishing "evaluated,
@@ -294,6 +339,25 @@ Weekly bars are week-ending Friday; "prev" is the prior week.
 
 Added at build time for the min-history decision (not in the note): a 20-month name (D window `[nan, 82.0, 80.4, 77.60]`) is cut; an 18-month name with a single D value of 81.0 is cut; no latest D means not computable and no cut; `mo_Kmax4` stays None when any of its 4 K values is missing. The Round 1 ASML/ADM unit tests were removed (they fed max K and the note gives no monthly D history for those names). **The real-name replay of ASML/ADM under the D-based test was not run**: it needs price history that is not in the repo, and those names may no longer be cut. The Round 1 acceptance rows for ASML/ADM above are K-based and need re-running with D.
 
+**Round 2 L2 unit fixtures (2026-11-24, shadow L2 §5A).** In `tests/test_momentum_continuation_l2_shadow.py`; values
+fed straight into the functions.
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Pullback depth (equal counts) | pass |
+| 2 | Pullback memory (t-4 yes, t-5 no) | pass |
+| 3 | Pivot, 5 bars each side | pass (with the left-edge build decision: index 4 has only 4 bars to its left) |
+| 4 | Pivot tie | pass (same decision) |
+| 5 | Zones | pass |
+| 6 | At support, cases a-e | pass |
+| 7 | Confirmation and expiry | pass |
+| 8 | Cancel | pass |
+| 9 | Second touch after a cancel | pass |
+| 10 | 259 / 260 sessions | pass |
+| 11 | No effect on status | pass (also: old vs new code on synthetic series at build time) |
+
+No replay on real price history was run (no local data); the shadow log is the first real-data review.
+
 Reference clusters from the replay (not exact tests, because the live "armed" window is rolling; scores below are the
 replay-era /5 incl. MACD — read as "full score" against whichever weights were live at replay time, not reproducible
 digit-for-digit against the live engine after the 2026-11-17 MACD-removal, see Part A §1): AVGO 2025-04-09/10 and 2026-03-05/06
@@ -309,6 +373,8 @@ but L1 FAIL, so status Monitored with flags `L1_FAILED` and `DAILY_SIGNAL_IN`.
 ## 13. Status of deferred items
 - **Scorecard view** on the dashboard (read-only; hit rate and average forward return by status, score and flattening badge, from the section 9 log). Still deferred — build once the log has about 4 to 8 weeks of rows.
 - **L1-R3** (higher-timeframe pass route, from BJ, untested) and **L1-R4** (weekly close below EMA21 and EMA50 guard, from AFRM, superseded by L2-R1 + S-R1) — parked in Round 1, **do not build** without asking.
+- **Shadow L2 wiring** (using §5A in statuses, `armed`, labels or badges) — **not built**; comes with the L3 part of Round 2, which also moves the daily stoch cross to L3.
+- **Daily stoch cross, sloping trendlines, moving-average support** in the shadow L2 — considered and deferred or rejected (Round 2 L2), **do not add** without asking.
 - ~~Ticker-specific dashboard message copy~~ — **no longer deferred.** Fully specified in Part C below.
 
 ---

@@ -26,6 +26,10 @@ daily signal AND no weekly point lit *this week* is Monitored, flagged NO_LIVE_T
 2026-11-23 (Round 2, docs/Momentum_Continuation_V2_ChangeNote_R2_2026-11-23.md): L1-R1's "was
 overbought" test reads the monthly D line (max D over the last L1_R1_MONTHS months) instead of
 K; the old K-based reading is still logged as l1_mroll_k, never used.
+
+2026-11-24 (Round 2, L2 part, docs/Momentum_Continuation_V2_ChangeNote_Round2_L2_2026-11-24.md):
+a shadow L2 ("confirmed pullback", L2S-R1..R3) is evaluated for every ticker and logged in
+diagnostics. It changes no status; the L2 described above still drives everything.
 """
 
 from dataclasses import dataclass, field
@@ -40,6 +44,8 @@ from src.setups.momentum_continuation.gates import (
     L1_MIN_WEEKS,
     L1_R1_OVERBOUGHT,
     L2_MIN_SESSIONS,
+    L2S_CONFIRM_SESSIONS,
+    L2S_MIN_SESSIONS,
     L3_LIVE_TRIGGER_MIN,
     L3_QUALIFY_MIN,
     MACD_STEADY_WEEKS,
@@ -56,6 +62,18 @@ L1_NOT_EVALUABLE = "NOT_EVALUABLE"
 L2_ARMED = "ARMED"
 L2_NOT_ARMED = "NOT_ARMED"
 L2_NOT_EVALUABLE = "NOT_EVALUABLE"
+
+# Shadow L2 (Round 2): logged in diagnostics only, never read by the status step.
+L2S_NOT_EVALUABLE = "NOT_EVALUABLE"
+L2S_CONFIRMED = "CONFIRMED"
+L2S_CANCELLED = "CANCELLED"
+L2S_PULLBACK_NO_SUPPORT = "PULLBACK_NO_SUPPORT"
+L2S_NO_PULLBACK = "NO_PULLBACK"
+L2S_LOG_COLUMNS = (
+    "l2s_state", "l2s_confirmed", "l2s_age", "pb_ref_high", "pb_dip", "pb_active", "pb_depth_atr",
+    "sup_n_valid_zones", "sup_at_support", "sup_zone_bottom", "sup_zone_top", "sup_zone_touches",
+    "sup_cancel_level", "sup_broken",
+)
 
 # status_mapping.py (sibling module) owns the status -> shared-UI-group dict; this file
 # only ever produces the status strings above, never the group itself.
@@ -162,6 +180,59 @@ def _l2_not_evaluable(df: pd.DataFrame, latest) -> bool:
     return not all(_finite(latest.get(name)) for name in REQUIRED_L2_FIELDS)
 
 
+def _l2s_eval(df: pd.DataFrame) -> dict:
+    """L2S-R3 and the shadow L2's state, returned as its log columns. A touch (an at-support
+    day in the last L2S_CONFIRM_SESSIONS sessions) counts unless a later close fell below the
+    cancel level fixed on it. The sup_zone_*/sup_cancel_level columns describe the latest
+    counting touch. State, first match wins: NOT_EVALUABLE, CONFIRMED, CANCELLED (nothing
+    counts and a touch in the window broke), PULLBACK_NO_SUPPORT, NO_PULLBACK."""
+    columns = dict.fromkeys(L2S_LOG_COLUMNS)
+    if len(df) < L2S_MIN_SESSIONS:
+        columns["l2s_state"] = L2S_NOT_EVALUABLE
+        return columns
+
+    window = df.tail(L2S_CONFIRM_SESSIONS)
+    closes = window["close"].tolist()
+    counting, age, any_broken = None, None, False
+    for pos, touched in enumerate(window["l2s_at_support"].tolist()):  # oldest -> newest
+        if not touched:
+            continue
+        level = window["l2s_touch_cancel"].iloc[pos]
+        if any(close < level for close in closes[pos + 1 :]):
+            any_broken = True
+        else:
+            counting, age = window.iloc[pos], len(closes) - 1 - pos
+
+    latest = df.iloc[-1]
+    confirmed = counting is not None
+    broken = not confirmed and any_broken
+    pb_active = bool(latest["l2s_pb_active"])
+    if confirmed:
+        state = L2S_CONFIRMED
+    elif broken:
+        state = L2S_CANCELLED
+    elif pb_active:
+        state = L2S_PULLBACK_NO_SUPPORT
+    else:
+        state = L2S_NO_PULLBACK
+
+    ref_high, atr_now = latest["l2s_ref_high"], latest["atr_14"]
+    depth = (ref_high - latest["close"]) / atr_now if _finite(atr_now) and atr_now > 0 else None
+    columns.update(
+        l2s_state=state, l2s_confirmed=confirmed, l2s_age=age,
+        pb_ref_high=_py(ref_high), pb_dip=bool(latest["l2s_dip"]), pb_active=pb_active,
+        pb_depth_atr=_py(depth), sup_n_valid_zones=int(latest["l2s_n_valid_zones"]),
+        sup_at_support=bool(latest["l2s_at_support"]), sup_broken=broken,
+    )
+    if confirmed:
+        columns.update(
+            sup_zone_bottom=_py(counting["l2s_touch_bottom"]), sup_zone_top=_py(counting["l2s_touch_top"]),
+            sup_zone_touches=int(counting["l2s_touch_count"]),
+            sup_cancel_level=_py(counting["l2s_touch_cancel"]),
+        )
+    return columns
+
+
 def _points(latest, key: str) -> int:
     value = latest.get(key)
     return int(value) if _finite(value) else 0
@@ -244,6 +315,7 @@ def evaluate_stock(ticker: str, df: pd.DataFrame) -> EvalResult:
     l2_age, armed = (None, False) if not_evaluable else _l2_age_and_armed(df)
     l2_state = L2_NOT_EVALUABLE if not_evaluable else (L2_ARMED if armed else L2_NOT_ARMED)
     score_now = _points(latest, "stoch_pt_now") + _points(latest, "rsi_pt_now")
+    l2s_columns = _l2s_eval(df)  # shadow L2: independent of L1, logged only
 
     common = dict(
         ticker=ticker,
@@ -258,6 +330,7 @@ def evaluate_stock(ticker: str, df: pd.DataFrame) -> EvalResult:
         return {
             "close": latest.get("close"), "atr_14": latest.get("atr_14"),
             **_log_columns(latest, l1_pieces, score_now, no_live_trigger),
+            **l2s_columns,
         }
 
     if l1_state != L1_PASS:
