@@ -11,9 +11,11 @@ Screening only; no trade execution logic. Data: Tiingo daily OHLCV with adjusted
 Streamlit/Python app. Targets `src/rules_engine.py` / `src/data_engine.py` per
 `SwingDeck_Context_Brief.md`.
 
-Naming: **L1 structural bull** (gate), **L2 daily signal**, **L3 weekly confirmation score**. Earlier
-project notes used "trigger" for L2 and numbered L2/L3 the other way round — see Part B for the full
-renumbering history. This doc uses only the current, final names.
+Naming: **L1 Trend gate**, **L2 Pullback confirmation**, **L3 Turn strength**.
+
+**Current as of 2026-11-30 (Round 2 complete in logic): Part A is the live engine.** Part B (the L2/L3 architecture) and
+most of Part C (row copy) describe the retired daily signal and weekly score; they are kept as history until the Round 2
+UI part replaces the dashboard copy.
 
 ---
 
@@ -21,64 +23,45 @@ renumbering history. This doc uses only the current, final names.
 
 ## 1. Config (single block, all values tunable without code changes)
 
+Lives at the top of `src/setups/momentum_continuation/gates.py`. All L2 and L3 values are provisional.
+
 ```python
 MC = dict(
+    # L1
     L1_EMA_WEEKS=50, L1_LOOKBACK_WEEKS=4, L1_MIN_WEEKS=54,
-    L2_ATR_N=14, L2_ATR_K=1.5, L2_EMA_FAST=8, L2_EMA_SLOW=21,
-    L2_STOCH=(14, 3, 3), L2_ZONE=30, L2_GRACE=3,
-    ARMED_MAX_AGE=5,                       # sessions after the signal day (signal day = age 0)
-    L3_MIN_WEEKS=40, L3_STOCH=(14, 3, 3), L3_RSI_N=14, L3_MACD=(12, 26, 9),
-    L3_STOCH_FLOOR=20, L3_W_STOCH=2, L3_W_RSI=2, L3_QUALIFY_MIN=4,
-    FLAT_ZONE=30, FLAT_TOL=5, FLAT_PRIOR_FALL=5, MACD_STEADY_WEEKS=3,
+    L1_R2_EMA_WEEKS=21, L1_R2_RISE_WEEKS=2,
+    L1_R1_OVERBOUGHT=80, L1_R1_MONTHS=4, L1_R1_BELOW_WEEKS=2, L1_R1_EMA_WEEKS=21, L1_R1_MONTHLY_STOCH=(14, 3, 3),
+    # indicator settings (monthly stoch: L1_R1_MONTHLY_STOCH)
+    WEEKLY_STOCH=(14, 3, 3), WEEKLY_RSI_N=14, WEEKLY_MACD=(12, 26, 9), DAILY_STOCH=(14, 3, 3),
+    # L2
+    L2_ATR_N=14,
+    L2_PB_LOOKBACK=30, L2_PB_ATR_K=3.5, L2_PB_MEMORY=5,
+    L2_SUP_PIVOT_BARS=5, L2_SUP_LOOKBACK=250, L2_SUP_CLUSTER_ATR=0.5, L2_SUP_PAD_ATR=0.25, L2_SUP_MIN_TOUCHES=2,
+    L2_SUP_CANCEL_ATR=1.0, L2_CONFIRM_SESSIONS=5,
+    L2_MIN_SESSIONS=260,
+    # L3
+    L3_K_CEIL=50, L3_VALID_SESSIONS=5,
+    L3_RSI_FLOOR_UP=40, L3_RSI_FLOOR_OTHER=50,
+    L3_VALLEY_WEEKS=26,
+    L3_PB_LOOKBACK=30,
+    L3_W_TURNED=2, L3_W_TURNING=1, L3_W_STRONG=1, L3_W_RSI=1, L3_W_MONTHLY=1,
+    L3_MIN_WEEKS=54,
+    # MACD TURNING badge (informational)
+    MACD_STEADY_WEEKS=3,
 )
 ```
 
-**Updated 2026-11-17: MACD dropped from the L3 score.** `L3_W_MACD` is gone and `score` is now
-`stoch_pts + rsi_pts` (0..4, `L3_QUALIFY_MIN` unchanged at 4 — qualifying now requires the full
-score). Pure cleanup, not a behavior change: under the old 2/2/1 weights, `stoch_pts`/`rsi_pts` are
-each 0 or 2, so their sum could only ever be 0, 2 or 4, never 3 — `macd_pts` only ever separated a
-cosmetic "4/5" from "5/5," never changed which side of `L3_QUALIFY_MIN` a name landed on. MACD is
-still computed, just no longer scored — see `MACD_HIST_STEADY_DECLINE` under §8 below, the new
-`MACD_STEADY_WEEKS` constant, and Part C's updated templates.
-
-**Updated 2026-11-18: Round 1 (change note `Momentum_Continuation_V2_ChangeNote_R1_2026-11-18.md`).**
-Six rules: L1-R1, L1-R2, L2-R1, L3-R1, L3-R2, S-R1. New config (all provisional, live in
-`gates.py`'s config section, not in code paths):
-```python
-L1_R2_EMA_WEEKS=21, L1_R2_RISE_WEEKS=2,
-L1_R1_OVERBOUGHT=80, L1_R1_MONTHS=4, L1_R1_BELOW_WEEKS=2, L1_R1_EMA_WEEKS=21, L1_R1_MONTHLY_STOCH=(14, 3, 3),
-L2_KNIFE_ATR_K=1.0,
-L3_RSI_LO=40, L3_RSI_HI=60,
-L3_TURN_MEMORY_SESSIONS=25,
-L3_LIVE_TRIGGER_MIN=2,   # S-R1's "score_now >= 2" - named so the literal isn't buried in code
-```
-`L1_R1_MONTHLY_STOCH` and `L3_LIVE_TRIGGER_MIN` are the only two keys beyond the change note's own
-list; they just name values the note already fixed (Stoch(14,3,3) on monthly bars; "score_now >= 2").
-Why: the Developing bucket was still too big with the wrong names (ASML/ADM breaking down from a
-monthly overbought stoch; ASO/BJ real recoveries flagged months late; AFRM a falling knife). Where
-this doc and the change note disagree, the change note wins.
-
-**Updated 2026-11-23: Round 2 (change note `Momentum_Continuation_V2_ChangeNote_R2_2026-11-23.md`), L1 only.**
-L1-R1's "was overbought" test reads monthly **D** instead of monthly **K**. No config changes: it reuses
-`L1_R1_OVERBOUGHT` (80) and `L1_R1_MONTHS` (4). The note's `rule_version` column was **not built** (Satwik's decision
-at build time); no `RULE_VERSION` constant exists.
-
-**Updated 2026-11-24: Round 2, L2 part (change note
-`Momentum_Continuation_V2_ChangeNote_Round2_L2_2026-11-24.md`).** Adds a **shadow L2** (§5A), logged only; no status,
-label, badge or dashboard change. Also renames the daily knife-guard column to `l2_knife_guard`. `rule_version` not
-built. New config (all provisional):
-```python
-L2S_PB_LOOKBACK=30, L2S_PB_ATR_K=3.5, L2S_PB_MEMORY=5,
-L2S_SUP_PIVOT_BARS=5, L2S_SUP_LOOKBACK=250, L2S_SUP_CLUSTER_ATR=0.5, L2S_SUP_PAD_ATR=0.25, L2S_SUP_MIN_TOUCHES=2,
-L2S_SUP_CANCEL_ATR=1.0, L2S_CONFIRM_SESSIONS=5,
-L2S_MIN_SESSIONS=260,
-```
-
-**New for this consolidation — see Part C's "Implementation requirement" for the full rationale:**
-add an **`L2_MIN_SESSIONS`** constant (pin the exact number; "~60" in Part B is a starting point, not
-final) plus a coded check that produces a real third output for L2, the same shape as L1's
-`NOT_EVALUABLE` below. This is required for the dashboard copy in Part C to render correctly for
-newly-listed tickers — it is not optional.
+**Change history** (each change note is kept in `docs/`; where it and this doc disagree, the change note wins):
+- 2026-11-16: L1 moved from SMA50 to EMA50; zero-signal Monitored added (since retired).
+- 2026-11-17: MACD dropped from the old L3 score, kept as the MACD TURNING badge.
+- 2026-11-18, Round 1: L1-R1 breakdown cut, L1-R2 second pass route, plus rules for the old L2/L3 (since retired).
+- 2026-11-23, Round 2 L1: L1-R1 reads monthly D instead of K.
+- 2026-11-24, Round 2 L2: the "confirmed pullback" L2 built, logged only at first.
+- 2026-11-30, Round 2 L3 (`Momentum_Continuation_V2_ChangeNote_Round2_L3_2026-11-30.md`): the new L2 and L3 go live and
+  statuses switch to the new chain. Retired: the daily signal and armed age, the weekly point score and its 25-session
+  memory, the live-trigger rule, the `STOCH_FLATTENING` badge, the `NO_LIVE_TRIGGER` and `DAILY_SIGNAL_IN` flags and the
+  status labels.
+- `rule_version`, asked for by the Round 2 notes, has not been built (Satwik's decision each time).
 
 ## 2. Data preparation
 - Scale O/H/L/C by `AdjClose / Close` per row so all prices are split/dividend adjusted. Drop rows that are dividend/split markers or have no prices. De-duplicate dates (keep first).
@@ -91,7 +74,7 @@ newly-listed tickers — it is not optional.
 - **EMA(n)**: `ewm(span=n, adjust=False)` on Close.
 - **Stochastic(14,3,3)**: `raw = 100*(C - LL14)/(HH14 - LL14)`; `K = SMA3(raw)`; `D = SMA3(K)`. If HH14 == LL14, carry the previous value.
 - **RSI14**: Wilder; `up = RMA(max(diff,0))`, `dn = RMA(max(-diff,0))`, `RSI = 100 - 100/(1+up/dn)`, RMA = `ewm(alpha=1/14, adjust=False)`.
-- **MACD(12,26,9) histogram**: `macd = EMA12 - EMA26`; `signal = EMA9(macd)`; `hist = macd - signal` (EMAs with `adjust=False`).
+- **MACD(12,26,9)**: line `macd = EMA12 - EMA26` (read by L3-R3); `signal = EMA9(macd)`; `hist = macd - signal` (the badge). EMAs with `adjust=False`.
 - **EMA50 (weekly)**: `ewm(span=50, adjust=False)` on the weekly close, computed over the full completed weekly history (not a 50-bar window) so the recursive value is properly warmed up. **Not SMA50** — switched because SMA50's week-over-week increment stays positive long after a sharp reversal, until price drops below whatever closed 50 weeks ago; on a name that spiked and rolled over (e.g. ARM, Nov 2026) that 50-week-ago anchor sits far below the current price, so SMA50 structurally can't catch the rollover within any reasonable timeframe. EMA50 weights recent closes far more heavily and has no hard 50-bar cutoff, so it reflects the rollover instead.
 
 ## 4. L1: structural bull (weekly gate)
@@ -133,171 +116,137 @@ Known limits (do not "fix" without asking): evidence is five hand-picked names, 
 this round (log and review). **Parked, not built:** L1-R3 (higher-timeframe pass route, from BJ, untested)
 and L1-R4 (weekly close below EMA21 and EMA50 guard, from AFRM, superseded by L2-R1 + S-R1).
 
-## 5. L2: daily signal (every ticker, every EOD, independent of L1)
-```
-EMAref   = EMA8 if |Close-EMA8| <= |Close-EMA21| else EMA21           # tie -> EMA8
-prox_day = |Close - EMAref| <= L2_ATR_K * ATR14
-cross_day = (K > D) and (K_prev <= D_prev) and (K <= 30 or D <= 30)    # daily Stoch(14,3,3)
-l2_signal(t) = any(prox_day[t-2..t]) and any(cross_day[t-2..t])         # 3-session grace, same as locked spec, no structural input
-l2_age(t) = sessions since the most recent day with l2_signal == True (0 on the signal day)
-armed(t) = l2_age(t) is not None and l2_age(t) <= ARMED_MAX_AGE
-```
-**Round 1 (L2-R1, falling-knife guard):** no daily signal on a day when `Close < EMA21 - L2_KNIFE_ATR_K * ATR14`:
-```
-knife(t)     = Close[t] < EMA21[t] - L2_KNIFE_ATR_K * ATR14[t]          # daily EMA21 (not EMAref)
-l2_signal(t) = any(prox[t-2..t]) and any(cross[t-2..t]) and not knife(t)
-```
-Everything else in L2 (proximity, cross, 3-session grace, armed age <= 5) is unchanged; `l2_knife_guard` is logged.
-It removes roughly 41-46% of raw daily-signal days on the three CSV names; the outcome effect isn't measured yet.
-
-Each of the two inputs only needs to be true on some day in the last 3 sessions; they need not coincide.
-"Armed" means a daily signal occurred within the last 5 sessions (including today).
-
-**Not yet formalized — see the new `L2_MIN_SESSIONS` requirement under Config above**: this section
-has never defined what happens when there isn't enough daily history to compute ATR/EMA/stoch at
-all. Add that check here.
-
-## 5A. Shadow L2: "confirmed pullback" (Round 2, 2026-11-24; logged only)
-Runs beside §5 for every ticker, independent of L1. **It changes no status, `armed`, label or badge**; §5 keeps driving
-status until the L3 part of Round 2. Two questions: has price dipped meaningfully, and is the dip sitting on a support
-zone that has not broken. The daily stoch cross, sloping trendlines and moving-average support are deliberately absent.
+## 5. L2: pullback confirmation (every ticker, every EOD, independent of L1)
+Two questions: has price dipped meaningfully, and is the dip sitting on a support zone that has not broken. The daily
+stoch cross, sloping trendlines and moving-average support are deliberately absent.
 Daily adjusted bars, completed sessions only; ATR14 per §3; every window includes the current session `t`.
 ```
-if sessions < L2S_MIN_SESSIONS: l2s_state = NOT_EVALUABLE; all other l2s outputs null
+if sessions < L2_MIN_SESSIONS: l2_state = NOT_EVALUABLE; all other L2 outputs null
 
-# L2S-R1 pullback
-ref_high[t]  = max(Close over the last L2S_PB_LOOKBACK sessions)
-dip[t]       = Close[t] <= ref_high[t] - L2S_PB_ATR_K * ATR14[t]         # equal counts
-pb_active[t] = any dip in the last L2S_PB_MEMORY sessions
+# L2-R1 pullback
+ref_high[t]  = max(Close over the last L2_PB_LOOKBACK sessions)
+dip[t]       = Close[t] <= ref_high[t] - L2_PB_ATR_K * ATR14[t]          # equal counts
+pb_active[t] = any dip in the last L2_PB_MEMORY sessions
 
-# L2S-R2 support zones, rebuilt per day with that day's ATR14
-pivot_low(i)   = Low[i] == min(Low[i-5 .. i+5])    # L2S_SUP_PIVOT_BARS; of equal lows in a window the earliest pivot counts
+# L2-R2 support zones, rebuilt per day with that day's ATR14
+pivot_low(i)   = Low[i] == min(Low[i-5 .. i+5])    # L2_SUP_PIVOT_BARS; of equal lows in a window the earliest pivot counts
                  # all 5 bars after i are required; at the start of the data, "before" is whatever exists
-usable on t    = i + L2S_SUP_PIVOT_BARS <= t and t - i <= L2S_SUP_LOOKBACK
-groups         = sorted usable pivot lows, new group when the gap > L2S_SUP_CLUSTER_ATR * ATR14[t]   # chain-linked
-valid zone     = touches >= L2S_SUP_MIN_TOUCHES; bottom/top = min/max of group -/+ L2S_SUP_PAD_ATR * ATR14[t]
+usable on t    = i + L2_SUP_PIVOT_BARS <= t and t - i <= L2_SUP_LOOKBACK
+groups         = sorted usable pivot lows, new group when the gap > L2_SUP_CLUSTER_ATR * ATR14[t]   # chain-linked
+valid zone     = touches >= L2_SUP_MIN_TOUCHES; bottom/top = min/max of group -/+ L2_SUP_PAD_ATR * ATR14[t]
 at_support[t]  = pb_active[t] and a valid zone has Low[t] <= top and Close[t] >= bottom   # lowest bottom wins
-cancel_level[t] = bottom - L2S_SUP_CANCEL_ATR * ATR14[t]                  # fixed on the touch day
+cancel_level[t] = bottom - L2_SUP_CANCEL_ATR * ATR14[t]                   # fixed on the touch day
 
-# L2S-R3 confirmation
-touch s counts on t = at_support[s], s within the last L2S_CONFIRM_SESSIONS, no Close < cancel_level[s] in (s, t]
-l2s_confirmed = any touch counts;  l2s_age = sessions since the latest counting touch
-sup_broken    = not l2s_confirmed and some touch in the window was closed below its cancel_level
+# L2-R3 confirmation
+touch s counts on t = at_support[s], s within the last L2_CONFIRM_SESSIONS, no Close < cancel_level[s] in (s, t]
+l2_confirmed = any touch counts;  l2_age = sessions since the latest counting touch
+sup_broken   = not l2_confirmed and some touch in the window was closed below its cancel_level
 
 state (first match): NOT_EVALUABLE, CONFIRMED, CANCELLED (sup_broken), PULLBACK_NO_SUPPORT (pb_active), NO_PULLBACK
 ```
 Nothing is stored between nights: each recent session's zones and cancel level are recomputed using only data up to that
-session. Pivot, zone and pullback inputs are in `gates.py` (`_l2s_*`); confirmation and state are in
-`rules_engine._l2s_eval`. Zone edges can move slightly night to night (they use the evaluation day's ATR).
+session. Pivot, zone and pullback inputs are in `gates.py` (`_l2_*`); confirmation and state are in
+`rules_engine._l2_eval`. Zone edges can move slightly night to night (they use the evaluation day's ATR).
 
-## 6. L3: weekly confirmation score (every ticker with L1 == PASS)
-Build the **current weekly bar** from Monday's open through today's close (High = max high so far, Low = min low so far, Close = today's close). `prev` = the last completed weekly bar. On the last session of the week the current bar equals the completed bar.
-Compute Stoch(14,3,3), RSI14 and MACD hist on the weekly series including the current bar.
+## 6. L3: turn strength (every ticker with L1 == PASS and >= L3_MIN_WEEKS completed weeks)
+Otherwise `l3_eval = False` and every other L3 output is null. The weekly series **includes the in-progress bar**
+(Monday open through today's close): `x[-1]` is that bar, `x[-2]` the last completed one. The weekly timeframe is the anchor.
+
+**L3-R1 anchor.**
 ```
-stoch_pts = L3_W_STOCH if (K_now > K_prev and K_prev <= L3_STOCH_FLOOR) else 0
-rsi_pts   = L3_W_RSI   if (RSI_now > RSI_prev) else 0
-score = stoch_pts + rsi_pts                                             # 0..4
+tier_at(s):   # the weekly series as it stood at the close of session s
+    turned  = Kn > Kp and Kp <= L3_K_CEIL
+    turning = (Kn - Dn) > (Kp - Dp) and Kn <= Kp and Kp <= L3_K_CEIL
+    turn_level = Kp;  gap_level = Kp - Dp
+candidates: s = t - a, a in 0..L3_VALID_SESSIONS-1, with a == 0 (live) or s the last session of its week (banked)
+valid today when K_now(t) <= L3_K_CEIL and
+    TURNED:  K_now(t) >= turn_level_s
+    TURNING: K_now(t) - D_now(t) >= gap_level_s
+l3_tier = TURNED if any valid TURNED, else TURNING if any valid TURNING, else NONE
+l3_tier_age = smallest age of the chosen tier;  l3_banked = that session ended its week
+l3_provisional = tier != NONE and today doesn't end the week and age == 0
 ```
-**Round 1 (2026-11-18) replaces the two scoring lines above** (RSI band + turn memory):
+Whether a past session ended its week is read from the data, so holiday-shortened weeks count. Today ends its week only
+if it is a Friday (build decision): on a Thursday before a holiday Friday that night logs banked False / provisional True.
+
+**L3-R2 StrongTurned (bonus).** Valley, searched in the last `L3_VALLEY_WEEKS` bars taken on their own: bar i is a valley
+when `x[i] < x[i-1]` and `x[i] <= x[i+1]`; so neither the oldest of those bars nor the in-progress bar is ever one.
+`l3_strong = tier TURNED and both latest %K valleys exist (as of the anchor's session) and latest > previous`.
+
+**L3-R3 RSI regime.**
 ```
-stoch_pt_now = 2 if (K_now > K_prev and K_prev <= L3_STOCH_FLOOR) else 0                          # unchanged
-rsi_pt_now   = 2 if (RSI_now > RSI_prev and L3_RSI_LO <= RSI_now <= L3_RSI_HI) else 0             # L3-R1
-score_now    = stoch_pt_now + rsi_pt_now                                                           # this week only - S-R1 reads this
-stoch_pts    = 2 if stoch_pt_now == 2 on any of the last L3_TURN_MEMORY_SESSIONS sessions (today included) else 0   # L3-R2
-rsi_pts      = 2 if rsi_pt_now   == 2 on any of the last L3_TURN_MEMORY_SESSIONS sessions (today included) else 0
-score        = stoch_pts + rsi_pts            # memory-valid: used for Qualified and for the Weekly check marks
+macd_line  = EMA12(wclose) - EMA26(wclose)
+rsi_floor  = L3_RSI_FLOOR_UP if macd_line > 0 else L3_RSI_FLOOR_OTHER
+u*         = most recent session in the last L3_PB_LOOKBACK with the highest daily close of that window
+rsi_pb_min = min weekly RSI14 from the weekly bar containing u* through the in-progress bar
+l3_rsi_regime = rsi_pb_min >= rsi_floor and latest weekly RSI valley > previous (False if either is missing)
 ```
-Each past session is replayed point-in-time (the weekly series as it stood at that session's close, in-progress bar
-included). The "no level conditions on RSI" rule below is retired: what was rejected was requiring RSI to already be
-above 50 (too late); the 40-60 band is an early-zone check. A row can show `RSI ✓` from three weeks ago and still be
-Monitored (S-R1 uses `score_now`) — flag if that reads badly on the dashboard.
+No RSI cap and no "RSI rising" test.
 
-~~Direction of change only. Do NOT add level conditions (RSI > 50, MACD > 0, MACD cross): they were judged too late.~~ (RSI level rule superseded by L3-R1 above; MACD still not scored.) No partial credit for stoch turns from 20 to 50. MACD is no longer scored at all (2026-11-17, see Part A §1) — it still feeds the `MACD_HIST_STEADY_DECLINE` informational badge below (§8), computed from the same weekly MACD hist series.
-`L3_PROVISIONAL = True` unless today is the last session of the week. (Kept in the log; no longer
-surfaced as a dashboard badge — see Part C.)
+**L3-R4 monthly confirmation.** Completed months only, the same series as L1-R1.
+`mo_ok = computable and (mo_K[-1] > mo_K[-2] or (mo_K[-1]-mo_D[-1]) > (mo_K[-2]-mo_D[-2]))`. Computable means the latest
+completed month has K and D (18 months); at exactly 18 months there is no previous D, so only the "K up" test can pass.
+The level is not tested.
 
-## 7. Combine and status
+**L3-R5 score.** `base` = 2 TURNED, 1 TURNING, else no score; `l3_score = base + strong + rsi_regime + mo_ok` (1..5).
+Logged for every evaluable ticker with an anchor; it ranks and logs, it does not set status.
 
-**Round 1 (S-R1, 2026-11-18) replaces the pseudocode below** — Developing now needs a live trigger:
+**L3-R6 daily stoch (log only).** `d_K, d_D, d_K_prev, d_D_prev, d_cross_up = d_K > d_D and d_K_prev <= d_D_prev`.
+Never a score or a gate.
+
+## 7. Status
 ```
-if L1 != PASS:
-    status = Monitored                # flags as before; add L1_BREAKDOWN when L1 == FAIL and l1_r1_cut
-elif armed and score >= L3_QUALIFY_MIN:
-    status = Qualified                # 4/4
-elif armed or score_now >= L3_LIVE_TRIGGER_MIN:
-    status = Developing               # "Daily signal in, awaiting weekly confirmation" if armed, else "Awaiting daily signal"
-else:
-    status = Monitored; flags = [NO_LIVE_TRIGGER]
+if L1 != PASS or not l3_eval or l2_state != CONFIRMED:  Monitored
+elif tier == TURNED  and l3_rsi_regime and mo_ok:       Qualified
+elif tier == TURNING and l3_rsi_regime and mo_ok:       Developing
+else:                                                   Monitored
+label = null
+flags: L1_FAILED, L1_BREAKDOWN (L1 FAIL with l1_r1_cut), NOT_EVALUABLE (L1 not evaluable). No others.
 ```
-The new Monitored case reuses the Developing "awaiting daily signal" template under the Monitored heading
-(`Trend ✓ ; Daily ✗ ; Weekly (RSI ✓/✗, Stoch ✓/✗)`) — no new copy. The old "added 2026-11-16 zero-signal
-Monitored" rule below is subsumed: it required `score == 0`, S-R1 requires no live trigger.
+Both confirmations are required; there is no either/or and no minimum-score shortcut. Status is recomputed every EOD, so
+a name drops to Monitored when the L2 touch or pullback memory lapses, even if the anchor is still valid.
 
-*Original (pre-Round 1) pseudocode, kept for history:*
-```
-if L1 != PASS:
-    status = Monitored
-    flags = []
-    if L1 == FAIL: flags += [L1_FAILED]
-    if L1 == FAIL and armed: flags += [DAILY_SIGNAL_IN]
-    if L1 == NOT_EVALUABLE: flags += [NOT_EVALUABLE]
-elif armed and score >= L3_QUALIFY_MIN:
-    status = Qualified; display score as "4/4" (always 4/4 since L3_QUALIFY_MIN == the max score)
-elif not armed and score == 0:
-    status = Monitored                               # added 2026-11-16, see below
-else:
-    status = Developing
-    label = "Daily signal in, awaiting weekly confirmation" if armed else "Awaiting daily signal"
-```
-Status is recomputed every EOD. A name can move Qualified to Developing if the in-progress weekly score drops below 4 (repaint) or if the daily signal ages past 5 sessions. A name can similarly move between Developing and this new zero-signal Monitored case as L2/L3 flicker at the boundary.
-
-**Added 2026-11-16: zero-signal Monitored.** Monitored was originally defined as purely an L1-fail/not-evaluable verdict (see "Known gap" note just below and the Combine mapping table). An L1-pass row where Daily never armed AND the weekly score is a flat 0 isn't "developing" toward anything - there's no signal in motion on either remaining layer - so it moves to Monitored instead of sitting in Developing indefinitely. This only fires when *both* are zero; a nonzero score (even 1) or an armed Daily with a zero score both still mean something is happening, and stay Developing. Unlike the L1-fail Monitored rows, this row shows all three checks (Trend ✓ ; Daily ✗ ; Weekly all ✗) since Trend passing is exactly what distinguishes it from the other kind of Monitored row - see Part C.
-
-**Known gap, not yet resolved in this pseudocode** (carried over from Part C's design discussion):
-`DAILY_SIGNAL_IN` is only ever set inside the `L1 == FAIL` branch, never when `L1 == NOT_EVALUABLE` —
-even though L2 is fully independent of L1 and can be armed in either case. Part C's dashboard copy
-works around this by reading `armed`/`l2_age` directly at render time rather than through this flags
-array, so **no change to this pseudocode is required for the copy to work** — flagging only so the
-asymmetry isn't mistaken for a bug elsewhere.
-
-## 8. Badges and dashboard display — superseded by Part C
-
-~~Badges are informational...~~ This section's content (badges, EMA50 display, raw score display) is
-**fully superseded by Part C, "Dashboard Row Copy."** Part C is the authoritative spec for what
-renders on the dashboard; this section is kept only so the underlying log fields (`EMA50_4W_PCT`,
-`L3_PROVISIONAL`, `STOCH_FLATTENING`, the flag keys) are still documented as computed/logged values,
-even though several of them are no longer displayed.
-
-- `L3_PROVISIONAL`: still computed and logged; no longer shown on the dashboard.
-- `STOCH_FLATTENING` (Developing rows): `K_now <= FLAT_ZONE and abs(K_now - K_prev) <= FLAT_TOL and (K_prev - K_prevprev) <= -FLAT_PRIOR_FALL`, using the same weekly series as L3 (in-progress bar). **Still shown — see Part C for the exact badge treatment ("STOCH FLATTENING").**
-- `MACD_HIST_STEADY_DECLINE` (Developing rows, added 2026-11-17, "MACD TURNING" on the dashboard): using the last `MACD_STEADY_WEEKS` (default 3) completed weekly bars (`t-1..t-N`, most recent first) plus today's possibly-in-progress bar — `all(h < 0 for h in [hist[t-1], hist[t-2], ..., hist[t-N]])` AND each strictly less negative than the one before it (`hist[t-1] > hist[t-2] > ... > hist[t-N]`) AND `hist_now > hist[t-1]` (today continues the rise — today may be the week it first crosses to positive). Deliberately anchored to the histogram's red/negative zone, not sign-agnostic: a red histogram shrinking toward zero is a building-reversal signal; a green one growing is just existing momentum, not worth flagging. Purely informational — no score weight, no status effect, just a "go look at this chart" flag. This is now the only place MACD appears on the dashboard; see Part C.
-- `L1_FAILED` (Monitored rows): the weekly EMA50 is not rising over 4 weeks, so the name is not a Momentum Continuation candidate right now. Shown on every L1-fail row — see Part C for exact copy.
-- `DAILY_SIGNAL_IN` (Monitored rows with L1 failing): a daily signal fired within the last 5 sessions even though L1 fails. Shown together with `L1_FAILED` — see Part C for exact copy.
-- `NOT_EVALUABLE` (Monitored rows): fewer than 54 completed weekly bars — see Part C for exact copy.
-- `EMA50_4W_PCT`: still computed and logged; **dropped from the dashboard entirely** (Part C decision) — judged to add nothing beyond what the Trend ✓/✗ already conveys.
+## 8. Badges
+- `MACD_HIST_STEADY_DECLINE` ("MACD TURNING"), computed for L1-pass rows: using the last `MACD_STEADY_WEEKS` completed
+  weekly bars plus today's possibly-in-progress bar: all of `hist[t-1..t-N]` negative, `hist[t-1] > hist[t-2] > ... >
+  hist[t-N]`, and `hist_now > hist[t-1]`. Informational only. Its display is to be decided in the Round 2 UI part; until
+  then it still shows on Developing rows.
+- `STOCH_FLATTENING` was retired in Round 2; the TURNING tier replaces it.
 
 ## 9. Daily log (required, background; not shown on the dashboard in v1)
-Append one row per ticker per EOD to an append-only table (e.g. SQLite/parquet `mc_v2_daily_log`). Columns:
-`date, ticker, close, status, label, score, l1_state, ema50, ema50_4w_ago, ema50_4w_pct, l2_prox_any3, l2_cross_any3, l2_signal, l2_age, armed,
-wk_K, wk_K_prev, wk_K_prevprev, wk_D, wk_RSI, wk_RSI_prev, wk_hist, wk_hist_t1..wk_hist_tN, stoch_pts, rsi_pts, l3_provisional, flat_badge, macd_turning_badge`.
+**As built:** there is no append-only table and no back-fill job. The log rides in each result row (`results/*.json`,
+mostly the `diagnostics` dict), a new row replaces the old one, and earlier nights survive only in git history.
 
-**Round 1 log additions (2026-11-18):** `l1_slope_pass, l1_r2_pass, l1_mroll, l1_below21_2w, l1_r1_cut, wk_ema21, mo_K, mo_D, mo_Kmax4, l2_knife_guard, stoch_pt_now, rsi_pt_now, score_now, no_live_trigger`.
-**Round 2 log additions (2026-11-23):** `mo_Dmax4` (max monthly D over the last `L1_R1_MONTHS` completed months, over the values that exist), `l1_mroll_k` (the Round 1 K-based `mroll`, log only). `l1_mroll` now holds the D-based value; `mo_K`, `mo_D`, `mo_Kmax4` unchanged. (`rule_version` from the note: not built.)
-**Round 2 L2 log additions (2026-11-24, shadow L2 §5A):** `l2s_state, l2s_confirmed, l2s_age, pb_ref_high, pb_dip, pb_active, pb_depth_atr, sup_n_valid_zones, sup_at_support, sup_zone_bottom, sup_zone_top, sup_zone_touches, sup_cancel_level, sup_broken`. `pb_depth_atr` = `(ref_high - Close) / ATR14`. The `sup_zone_*` and `sup_cancel_level` columns describe the latest counting touch (null when none). `l2_knife` was renamed `l2_knife_guard`. (`rule_version`: not built.)
-No `mc_v2_daily_log` table exists yet; until it does these ride in each result row's `diagnostics` dict (results/*.json), alongside the row's `flags` list.
+Columns written:
+- Row: `status, label` (always null), `evaluated_session, l1_state, flags, macd_turning`, `l3_detail.{k_now, k_prev,
+  rsi_now, rsi_prev}` (weekly readings, L1-pass rows).
+- `diagnostics`, general and L1: `close, atr_14, l1_slope_pass, l1_r2_pass, l1_mroll, l1_mroll_k, l1_below21_2w,
+  l1_r1_cut, wk_ema21, mo_K, mo_D, mo_Kmax4, mo_Dmax4`.
+- `diagnostics`, L2: `l2_state, l2_confirmed, l2_age, pb_ref_high, pb_dip, pb_active, pb_depth_atr, sup_n_valid_zones,
+  sup_at_support, sup_zone_bottom, sup_zone_top, sup_zone_touches, sup_cancel_level, sup_broken`.
+  `pb_depth_atr` = `(ref_high - Close) / ATR14`; the `sup_zone_*` and `sup_cancel_level` columns describe the latest
+  counting touch.
+- `diagnostics`, L3: `l3_eval, l3_tier, l3_tier_age, l3_banked, l3_provisional, l3_turn_level, l3_gap_level, l3_strong,
+  l3_kvalley_now, l3_kvalley_prev, wk_macd, l3_rsi_floor, l3_rsi_pb_min, l3_rsi_held, l3_rsivalley_now,
+  l3_rsivalley_prev, l3_rsi_hl, l3_rsi_regime, mo_K_prev, mo_D_prev, mo_computable, l3_mo_ok, l3_score, d_K, d_D,
+  d_K_prev, d_D_prev, d_cross_up`.
 
-**Add for this consolidation**: an `l2_state` (or equivalent) column distinguishing "evaluated,
-signal fired/not" from "not enough daily history" — needed once the `L2_MIN_SESSIONS` check (Config,
-above) exists.
+Retired columns, kept and written as null on new rows: row `armed, l2_state_old, l2_age_old, l3_score_old,
+l3_score_now, stoch_flattening`, `l3_detail.{stoch_pts, rsi_pts}`; `diagnostics` `l2_knife_guard, stoch_pt_now,
+rsi_pt_now, score_now, no_live_trigger`. The `*_old` keys are the earlier `l2_state, l2_age, l3_score`, whose names now
+belong to the new logic. Rows not yet re-evaluated keep their old keys and values.
 
-A nightly job back-fills, once enough sessions exist: `fwd_ret_5, fwd_ret_20, fwd_ret_60` (close to close from the log date) and `mae_60` (lowest low in the next 60 sessions vs the log-date close).
-Purpose: validate and retune the provisional parameters (stoch floor, qualify cut, weights, armed age, flattening) from live results instead of hand-picked charts. Also record the sessions between the L2 daily signal and Qualified (confirmation lag).
+**Still wanted, not built:** the append-only table and its back-fill of `fwd_ret_5, fwd_ret_20, fwd_ret_60` (close to
+close from the log date) and `mae_60` (lowest low in the next 60 sessions vs the log-date close), to retune the
+provisional parameters from live results.
 
 ## 10. Retired from the locked specs
 HTF Regime weighted inputs, /5.5 score and tiers, and the weekly-stoch persistence rule; Daily Trigger input 1 (structural trend); the Combine regime-tier columns and High conviction/Speculative tags. Keep the three top-level statuses and the Daily Trigger inputs 2 and 3 (now the L2 daily signal).
 
 ## 11. Acceptance tests (from the research replay, data through 2026-11-11, adjusted prices; tolerance 0.1 on indicators)
 Weekly bars are week-ending Friday; "prev" is the prior week.
+**The L2, L3 score and status expectations in the first two tables below describe retired logic** (the indicator readings
+and the L1 rows still apply). The Round 2 L3 note has no real-price replay table.
 
 | Case | Expected |
 |---|---|
@@ -339,8 +288,8 @@ Weekly bars are week-ending Friday; "prev" is the prior week.
 
 Added at build time for the min-history decision (not in the note): a 20-month name (D window `[nan, 82.0, 80.4, 77.60]`) is cut; an 18-month name with a single D value of 81.0 is cut; no latest D means not computable and no cut; `mo_Kmax4` stays None when any of its 4 K values is missing. The Round 1 ASML/ADM unit tests were removed (they fed max K and the note gives no monthly D history for those names). **The real-name replay of ASML/ADM under the D-based test was not run**: it needs price history that is not in the repo, and those names may no longer be cut. The Round 1 acceptance rows for ASML/ADM above are K-based and need re-running with D.
 
-**Round 2 L2 unit fixtures (2026-11-24, shadow L2 §5A).** In `tests/test_momentum_continuation_l2_shadow.py`; values
-fed straight into the functions.
+**Round 2 L2 unit fixtures (2026-11-24, §5).** In `tests/test_momentum_continuation_l2.py`; values
+fed straight into the functions. Re-run 2026-11-30 after the rename.
 
 | # | Check | Result |
 |---|---|---|
@@ -354,9 +303,35 @@ fed straight into the functions.
 | 8 | Cancel | pass |
 | 9 | Second touch after a cancel | pass |
 | 10 | 259 / 260 sessions | pass |
-| 11 | No effect on status | pass (also: old vs new code on synthetic series at build time) |
+| 11 | No effect on status | replaced by L3 fixture 16 |
 
-No replay on real price history was run (no local data); the shadow log is the first real-data review.
+**Round 2 L3 unit fixtures (2026-11-30).** In `tests/test_momentum_continuation_l3.py` (16 also in
+`tests/test_refresh_job.py` and `tests/test_app_dashboard.py`).
+
+| # | Check | Result |
+|---|---|---|
+| 1 | TURNED | pass |
+| 2 | The 50 ceiling (a-c) | pass |
+| 3 | TURNING (a-c) | pass |
+| 4 | Banked memory | pass |
+| 5 | Unbanked tick | pass |
+| 6 | Exit on a fall | pass |
+| 7 | Exit above 50 | pass |
+| 8 | Upgrade | pass |
+| 9 | Valley and StrongTurned (a-c) | pass |
+| 10 | RSI floor from the MACD line | pass |
+| 11 | RSI held | pass |
+| 12 | RSI higher lows | pass |
+| 13 | Monthly (a-d) | pass |
+| 14 | Status table | pass |
+| 15 | Gates (a-c) | pass |
+| 16a | Log table keeps retired columns' earlier values | **not met**: there is no log table; a new row replaces the old one (§9) |
+| 16b | Run completes; retired columns null; `rule_version` | run and nulls pass; **`rule_version` not met** (not built) |
+| 16c | Existing dashboard loads | pass |
+
+Build-time cross-check on 4,000 synthetic cases (random walks with dropped sessions, not market data): L1, the L2 and the
+MACD flag matched the previous code exactly, and L3 and status matched a separate implementation written from the note.
+No replay on real price history was run (no local data); the live log is the first real-data review.
 
 Reference clusters from the replay (not exact tests, because the live "armed" window is rolling; scores below are the
 replay-era /5 incl. MACD — read as "full score" against whichever weights were live at replay time, not reproducible
@@ -371,15 +346,25 @@ but L1 FAIL, so status Monitored with flags `L1_FAILED` and `DAILY_SIGNAL_IN`.
 - Expect questions; flag any ambiguity back to Satwik rather than guessing, especially around holiday weeks, data gaps and newly listed tickers (< 54 weekly bars = Monitored, NOT_EVALUABLE).
 
 ## 13. Status of deferred items
-- **Scorecard view** on the dashboard (read-only; hit rate and average forward return by status, score and flattening badge, from the section 9 log). Still deferred — build once the log has about 4 to 8 weeks of rows.
-- **L1-R3** (higher-timeframe pass route, from BJ, untested) and **L1-R4** (weekly close below EMA21 and EMA50 guard, from AFRM, superseded by L2-R1 + S-R1) — parked in Round 1, **do not build** without asking.
-- **Shadow L2 wiring** (using §5A in statuses, `armed`, labels or badges) — **not built**; comes with the L3 part of Round 2, which also moves the daily stoch cross to L3.
-- **Daily stoch cross, sloping trendlines, moving-average support** in the shadow L2 — considered and deferred or rejected (Round 2 L2), **do not add** without asking.
-- ~~Ticker-specific dashboard message copy~~ — **no longer deferred.** Fully specified in Part C below.
+- **Round 2 UI part** (not built): dashboard copy and tags for the new chain, whether MACD TURNING is shown, removal of the
+  unused flattening-badge CSS in `app.py`, and the one-shot queue reset. Until then rows show only the Trend check.
+- **Append-only log table and back-fill job** (§9): not built.
+- **Scorecard view** on the dashboard (read-only; hit rate and average forward return by status, score and tier, from the
+  §9 log). Deferred until the log exists with about 4 to 8 weeks of rows.
+- **L1-R3** (higher-timeframe pass route, from BJ, untested) and **L1-R4** (weekly close below EMA21 and EMA50 guard, from
+  AFRM) — parked in Round 1, **do not build** without asking.
+- **L2:** daily stoch cross, sloping trendlines, moving-average support — considered and deferred or rejected, **do not
+  add** without asking.
+- **L3:** daily stoch as score or gate, weekly MACD cross or slope point, RSI cap, `RSI_now > RSI_low_prev` check —
+  considered and left out, **do not add** without asking. Numbers are provisional: retune from the live log, not in code.
+- ~~Ticker-specific dashboard message copy~~ — specified in Part C; to be redone in the Round 2 UI part.
 
 ---
 
 # Part B — Architecture: L1 / L2 / L3, and why
+
+> **Superseded 2026-11-30 (Round 2).** The L2 daily signal, L3 score, combine table and parameters below are retired;
+> Part A §5-7 is current. Kept as history.
 
 Decisions closed for v1. Supersedes the HTF Regime box, the structural-trend input of the old Daily
 Trigger box, and the old Combine mapping (see "What this retires" below).
@@ -491,6 +476,10 @@ more permissive when the signal re-fires, which the log will show. Directional e
 ---
 
 # Part C — Dashboard row copy (UI spec)
+
+> **Interim since 2026-11-30 (Round 2 L3 part).** The Daily and Weekly parts read retired fields and render blank. Rows
+> show only the Trend check (Qualified and Developing rows have no subtext); MACD TURNING still shows; STOCH FLATTENING is
+> gone. The rest of this part is the previous spec, to be redone in the Round 2 UI part.
 
 **Scope — read this before touching any code.** This is a logic refinement plus a copy/display
 change, not a visual redesign. The only UI surface this touches is: (1) the ticker subtext line

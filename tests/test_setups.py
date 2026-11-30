@@ -16,9 +16,6 @@ from src.setups.momentum_continuation.rules_engine import (
     L1_FAIL,
     L1_NOT_EVALUABLE,
     L1_PASS,
-    L2_ARMED,
-    L2_NOT_ARMED,
-    L2_NOT_EVALUABLE,
     STATUS_DEVELOPING,
     STATUS_MONITORED,
     STATUS_QUALIFIED,
@@ -55,89 +52,39 @@ def _qualified_result() -> EvalResult:
         status=STATUS_QUALIFIED,
         evaluated_session="2026-11-06",
         l1_state=L1_PASS,
-        l2_state=L2_ARMED,
-        l2_age=0,
-        armed=True,
-        l3_score=4,
-        l3_detail={"stoch_pts": 2, "rsi_pts": 2},
-        stoch_flattening=False,
+        weekly={"k_now": 23.0, "k_prev": 18.0, "rsi_now": 55.0, "rsi_prev": 50.0},
         macd_turning=False,
-        diagnostics={"close": 101.2},
+        diagnostics={"close": 101.2, "l2_state": "CONFIRMED", "l3_score": 4},
     )
 
 
-def test_serialize_round_trips_every_eval_result_field_reason_for_needs():
+def test_serialize_round_trips_every_eval_result_field():
     result = _qualified_result()
     row = momentum_continuation.serialize(result)
 
     assert row["status"] == STATUS_QUALIFIED
+    assert row["label"] is None
     assert row["ui_group"] == GROUP_QUALIFIED
     assert row["evaluated_session"] == "2026-11-06"
     assert row["l1_state"] == L1_PASS
-    assert row["l2_state"] == L2_ARMED
-    assert row["armed"] is True
-    assert row["l3_score"] == 4
-    assert row["l3_detail"] == result.l3_detail
-    assert row["stoch_flattening"] is False
+    assert row["l3_detail"] == {"stoch_pts": None, "rsi_pts": None, **result.weekly}
     assert row["macd_turning"] is False
+    assert row["diagnostics"] == result.diagnostics
 
 
-def test_reason_for_qualified_shows_the_daily_weekly_breakdown_alongside_the_score():
-    row = momentum_continuation.serialize(_qualified_result())
-    text, is_invalid = momentum_continuation.reason_for(row)
-
-    assert is_invalid is False
-    assert "Daily" in text and "Weekly" in text
-    assert text.endswith("Confidence: 4/4")
-
-
-def test_reason_for_developing_awaiting_daily_signal():
-    result = EvalResult(
-        ticker="AMD",
-        status=STATUS_DEVELOPING,
-        l1_state=L1_PASS,
-        l2_state=L2_NOT_ARMED,
-        armed=False,
-        l3_score=2,
-        l3_detail={"stoch_pts": 0, "rsi_pts": 2},
-    )
-    row = momentum_continuation.serialize(result)
-    assert row["ui_group"] == GROUP_DEVELOPING
-    text, is_invalid = momentum_continuation.reason_for(row)
-
-    assert is_invalid is False
-    assert "Daily" in text and "Weekly" in text
-    assert "to confirm" not in text
-
-
-def test_reason_for_monitored_l1_fail_is_not_marked_invalid():
-    result = EvalResult(ticker="XYZ", status=STATUS_MONITORED, l1_state=L1_FAIL, l2_state=L2_NOT_ARMED, armed=False)
-    row = momentum_continuation.serialize(result)
-    assert row["ui_group"] == GROUP_OTHER
-    text, is_invalid = momentum_continuation.reason_for(row)
-    assert is_invalid is False
-    assert text == "Trend <span class=\"sd-check-fail\">✗</span>"
-
-
-def test_reason_for_monitored_not_evaluable_is_not_marked_invalid():
-    result = EvalResult(ticker="NEWCO", status=STATUS_MONITORED, l1_state=L1_NOT_EVALUABLE, l2_state=L2_NOT_EVALUABLE)
-    row = momentum_continuation.serialize(result)
-    text, is_invalid = momentum_continuation.reason_for(row)
-
-    assert is_invalid is False
-    assert "not enough history yet" in text
-
-
-def test_badge_for_returns_flattening_pill_only_on_developing_rows_with_the_flag():
-    flattening = EvalResult(ticker="SWK", status=STATUS_DEVELOPING, l1_state=L1_PASS, stoch_flattening=True)
-    not_flattening = EvalResult(ticker="ROKU", status=STATUS_DEVELOPING, l1_state=L1_PASS, stoch_flattening=False)
-    qualified = EvalResult(ticker="AVGO", status=STATUS_QUALIFIED, l1_state=L1_PASS, stoch_flattening=True)
-
-    assert momentum_continuation.badge_for(momentum_continuation.serialize(flattening)) == [
-        ("STOCH FLATTENING", "sd-row-flattening-badge")
-    ]
-    assert momentum_continuation.badge_for(momentum_continuation.serialize(not_flattening)) == []
-    assert momentum_continuation.badge_for(momentum_continuation.serialize(qualified)) == []
+@pytest.mark.parametrize(
+    "status, l1_state, group, text",
+    [
+        (STATUS_QUALIFIED, L1_PASS, GROUP_QUALIFIED, ""),
+        (STATUS_DEVELOPING, L1_PASS, GROUP_DEVELOPING, ""),
+        (STATUS_MONITORED, L1_FAIL, GROUP_OTHER, 'Trend <span class="sd-check-fail">✗</span>'),
+        (STATUS_MONITORED, L1_NOT_EVALUABLE, GROUP_OTHER, "Trend (not enough history yet)"),
+    ],
+)
+def test_reason_for_a_new_row_is_never_marked_invalid(status, l1_state, group, text):
+    row = momentum_continuation.serialize(EvalResult(ticker="XYZ", status=status, l1_state=l1_state))
+    assert row["ui_group"] == group
+    assert momentum_continuation.reason_for(row) == (text, False)
 
 
 def test_badge_for_returns_macd_turning_pill_only_on_developing_rows_with_the_flag():
@@ -152,11 +99,6 @@ def test_badge_for_returns_macd_turning_pill_only_on_developing_rows_with_the_fl
     assert momentum_continuation.badge_for(momentum_continuation.serialize(qualified)) == []
 
 
-def test_badge_for_returns_both_pills_when_both_flags_are_set():
-    both = EvalResult(
-        ticker="SWK", status=STATUS_DEVELOPING, l1_state=L1_PASS, stoch_flattening=True, macd_turning=True
-    )
-    assert momentum_continuation.badge_for(momentum_continuation.serialize(both)) == [
-        ("STOCH FLATTENING", "sd-row-flattening-badge"),
-        ("MACD TURNING", "sd-row-macd-badge"),
-    ]
+def test_badge_for_ignores_the_retired_flattening_flag_on_a_stored_row():
+    stored = {"status": STATUS_DEVELOPING, "stoch_flattening": True, "macd_turning": False}
+    assert momentum_continuation.badge_for(stored) == []

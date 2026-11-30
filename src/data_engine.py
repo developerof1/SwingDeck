@@ -75,10 +75,15 @@ def rsi(series: pd.Series, n: int = 14) -> pd.Series:
     return 100 - 100 / (1 + rs)
 
 
+def macd_line(series: pd.Series, fast: int = 12, slow: int = 26) -> pd.Series:
+    """MACD line: EMA(fast) - EMA(slow), both ewm(adjust=False)."""
+    return series.ewm(span=fast, adjust=False).mean() - series.ewm(span=slow, adjust=False).mean()
+
+
 def macd_hist(series: pd.Series, fast: int = 12, slow: int = 26, signal: int = 9) -> pd.Series:
-    """MACD histogram: macd = EMA(fast) - EMA(slow); signal = EMA(signal) of macd;
+    """MACD histogram: macd = macd_line(fast, slow); signal = EMA(signal) of macd;
     hist = macd - signal. All EMAs ewm(adjust=False), matching TradingView's default."""
-    macd = series.ewm(span=fast, adjust=False).mean() - series.ewm(span=slow, adjust=False).mean()
+    macd = macd_line(series, fast, slow)
     signal_line = macd.ewm(span=signal, adjust=False).mean()
     return macd - signal_line
 

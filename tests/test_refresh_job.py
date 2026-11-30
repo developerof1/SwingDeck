@@ -15,11 +15,14 @@ night-boundary reset that abandons stragglers and snapshots refresh_status.json.
 import json
 from datetime import date
 
+import numpy as np
+import pandas as pd
 import pytest
 
 import scripts.refresh_job as refresh_job
 import src.watchlist_store as watchlist_store
 from src.providers.tiingo_provider import TiingoError, TiingoRateLimitError
+from src.setups.momentum_continuation.rules_engine import L2_LOG_COLUMNS, L3_LOG_COLUMNS
 
 # The one setup currently in src.setups.REGISTRY - evaluate_ticker() is mocked throughout
 # this file (the real add_indicators/evaluate/serialize math is covered by
@@ -433,3 +436,79 @@ def test_prune_is_noop_when_nothing_removed(tmp_path, monkeypatch):
     refresh_job.prune_results_to_watchlist("watch", {"AAPL"})
 
     assert path.read_text() == before
+
+
+# --- End to end with the real engine on a small fixture dataset (only Tiingo is faked) ------
+
+# Sessions of history per fixture ticker; BROKEN's fetch fails.
+FIXTURE_SESSIONS = {"LONG1": 515, "LONG2": 515, "MID": 270, "YOUNG": 200, "NEW": 3}
+
+
+def _tiingo_rows(ticker: str, sessions: int) -> list[dict]:
+    rng = np.random.default_rng(sum(map(ord, ticker)))
+    closes = 100 * np.exp(np.cumsum(rng.normal(0.001, 0.02, sessions)))
+    return [
+        {
+            "date": day.strftime("%Y-%m-%dT00:00:00.000Z"),
+            "adjOpen": float(c), "adjHigh": float(c * 1.01), "adjLow": float(c * 0.99), "adjClose": float(c),
+            "adjVolume": 1_000_000,
+        }
+        for day, c in zip(pd.bdate_range(end="2026-11-27", periods=sessions), closes)
+    ]
+
+
+def _previous_build_row(ticker: str) -> dict:
+    """A stored row as the previous build wrote it, retired fields filled in."""
+    return {
+        "ticker": ticker, "name": f"{ticker} Inc", "sector": None, "thesis": None,
+        "status": "QUALIFIED", "ui_group": "qualified", "evaluated_session": "2026-11-20",
+        "l1_state": "PASS", "l2_state": "ARMED", "l2_age": 2, "armed": True, "l3_score": 4,
+        "l3_detail": {"stoch_pts": 2, "rsi_pts": 2}, "l3_score_now": 4, "flags": [],
+        "stoch_flattening": False, "macd_turning": False,
+        "diagnostics": {"l2_knife": False, "stoch_pt_now": 2, "rsi_pt_now": 2, "score_now": 4},
+    }
+
+
+def test_nightly_job_runs_end_to_end_with_the_real_engine(tmp_path, monkeypatch):
+    watchlists_dir = tmp_path / "watchlists"
+    results_dir = tmp_path / "results"
+    watchlists_dir.mkdir()
+    results_dir.mkdir()
+    tickers = [*FIXTURE_SESSIONS, "BROKEN"]
+    _write_watchlist(watchlists_dir, "fixture.json", "Fixture", [{"ticker": t} for t in tickers])
+    stored = [_previous_build_row("LONG1"), _previous_build_row("BROKEN")]
+    (results_dir / "fixture.json").write_text(json.dumps({"setups": {SETUP_ID: {"results": stored}}}))
+
+    def fake_prices(ticker, start_date):
+        if ticker == "BROKEN":
+            raise TiingoError(f"{ticker}: boom")
+        return _tiingo_rows(ticker, FIXTURE_SESSIONS[ticker])
+
+    monkeypatch.setattr(refresh_job, "fetch_daily_prices", fake_prices)
+    monkeypatch.setattr(refresh_job, "fetch_ticker_meta", lambda ticker: {"name": f"{ticker} Inc"})
+    _run_main(monkeypatch, watchlists_dir, results_dir, refresh_job.evaluate_ticker)
+
+    doc = json.loads((results_dir / "fixture.json").read_text())["setups"][SETUP_ID]
+    rows = {r["ticker"]: r for r in doc["results"]}
+    assert [e["ticker"] for e in doc["errors"]] == ["BROKEN"]  # no setup error for any other ticker
+    assert json.loads((tmp_path / "state" / "refresh_queue.json").read_text())["remaining"] == []
+
+    for ticker in FIXTURE_SESSIONS:
+        row, log = rows[ticker], rows[ticker]["diagnostics"]
+        assert row["status"] in {"QUALIFIED", "DEVELOPING", "MONITORED"}
+        assert set(L2_LOG_COLUMNS) | set(L3_LOG_COLUMNS) <= set(log)
+        # Fixture 16(b): retired columns are null on every new row.
+        assert all(row[k] is None for k in ("label", "armed", "l2_state_old", "l2_age_old", "l3_score_old",
+                                            "l3_score_now", "stoch_flattening"))
+        assert all(log[k] is None for k in ("l2_knife_guard", "stoch_pt_now", "rsi_pt_now", "score_now",
+                                            "no_live_trigger"))
+        assert log.get("l2_signal") is None and row.get("score") is None
+
+    assert rows["LONG1"]["l1_state"] != "NOT_EVALUABLE" and rows["LONG1"]["diagnostics"]["l2_state"] != "NOT_EVALUABLE"
+    assert rows["MID"]["diagnostics"]["l2_state"] != "NOT_EVALUABLE"
+    assert rows["YOUNG"]["diagnostics"]["l2_state"] == "NOT_EVALUABLE"
+    for ticker in ("YOUNG", "NEW"):
+        assert rows[ticker]["flags"] == ["NOT_EVALUABLE"]
+        assert rows[ticker]["diagnostics"]["l3_eval"] is False
+    # A row that wasn't re-evaluated keeps what it had.
+    assert rows["BROKEN"] == stored[1]

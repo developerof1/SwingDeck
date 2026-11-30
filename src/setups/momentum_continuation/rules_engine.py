@@ -1,35 +1,21 @@
 """Momentum Continuation evaluation (docs/Momentum Continuation - V2 Logic Improvement
 Specs.md, Part A §4-7). Pure logic, no I/O - `df` must already carry the columns from
 gates.add_continuation_indicators, sorted ascending by date, and must be the *full*
-fetched history (L1/L3 read weekly series derived from the whole thing, not a tail
-window - unlike the archived V1 engine, there's no cached-snapshot re-evaluation path
+fetched history (L1/L3 read weekly and monthly series derived from the whole thing, not a
+tail window - unlike the archived V1 engine, there's no cached-snapshot re-evaluation path
 here that would need a minimal-window guarantee).
 
-L1 (Trend) and L2 (Daily) each resolve on their own clock, independently - L2 can be
-ARMED/NOT_ARMED while L1 is FAIL or NOT_EVALUABLE, and the combine step below reads both
-directly rather than through an intermediate flags list (Part A §7's documented
-asymmetry: DAILY_SIGNAL_IN was only ever defined for L1 FAIL in the original pseudocode,
-never for NOT_EVALUABLE, even though L2 is independent in both cases - this evaluator
-just always computes L2's real state regardless of L1's, so the dashboard copy layer
-can read l2_state/armed directly without that gap).
+The chain: L1 (trend gate), L2 ("confirmed pullback", evaluated for every ticker with
+enough history, independent of L1) and L3 (turn strength, only where L1 passes) feed one
+status step. Qualified and Developing both need L1 pass, L2 CONFIRMED, the weekly RSI
+regime and the monthly confirmation; a TURNED weekly anchor makes it Qualified, a TURNING
+one Developing. Everything else is Monitored.
 
-2026-11-16: Monitored is no longer purely an L1-fail/not-evaluable verdict - an L1-pass
-row with zero signal on both other layers (L2 not armed AND L3 score 0) also lands in
-Monitored, since there's nothing actually "developing" there (see evaluate_stock below).
-
-2026-11-18 (Round 1, docs/Momentum_Continuation_V2_ChangeNote_R1_2026-11-18.md): L1 gains a
-breakdown cut (L1-R1) and a second pass route (L1-R2); the falling-knife guard (L2-R1) lives
-in gates.py's l2_signal; the RSI band and turn memory (L3-R1/R2) are computed in gates.py and
-read here; and Developing now needs a live trigger (S-R1) - an L1-pass row with no armed
-daily signal AND no weekly point lit *this week* is Monitored, flagged NO_LIVE_TRIGGER.
-
-2026-11-23 (Round 2, docs/Momentum_Continuation_V2_ChangeNote_R2_2026-11-23.md): L1-R1's "was
-overbought" test reads the monthly D line (max D over the last L1_R1_MONTHS months) instead of
-K; the old K-based reading is still logged as l1_mroll_k, never used.
-
-2026-11-24 (Round 2, L2 part, docs/Momentum_Continuation_V2_ChangeNote_Round2_L2_2026-11-24.md):
-a shadow L2 ("confirmed pullback", L2S-R1..R3) is evaluated for every ticker and logged in
-diagnostics. It changes no status; the L2 described above still drives everything.
+History: Round 1 (2026-11-18) added L1-R1/R2; Round 2 moved L1-R1 to the monthly D line
+(2026-11-23), then built the new L2 (2026-11-24, logged only at first) and the new L3
+(2026-11-30, docs/Momentum_Continuation_V2_ChangeNote_Round2_L3_2026-11-30.md), which made
+both live and retired the earlier daily signal, weekly point score and live-trigger rule.
+Their log columns are still written, as null.
 """
 
 from dataclasses import dataclass, field
@@ -37,17 +23,20 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 from src.setups.momentum_continuation.gates import (
-    ARMED_MAX_AGE,
-    FLAT_PRIOR_FALL,
-    FLAT_TOL,
-    FLAT_ZONE,
     L1_MIN_WEEKS,
     L1_R1_OVERBOUGHT,
+    L2_CONFIRM_SESSIONS,
     L2_MIN_SESSIONS,
-    L2S_CONFIRM_SESSIONS,
-    L2S_MIN_SESSIONS,
-    L3_LIVE_TRIGGER_MIN,
-    L3_QUALIFY_MIN,
+    L3_K_CEIL,
+    L3_MIN_WEEKS,
+    L3_RSI_FLOOR_OTHER,
+    L3_RSI_FLOOR_UP,
+    L3_VALID_SESSIONS,
+    L3_W_MONTHLY,
+    L3_W_RSI,
+    L3_W_STRONG,
+    L3_W_TURNED,
+    L3_W_TURNING,
     MACD_STEADY_WEEKS,
 )
 
@@ -59,25 +48,30 @@ L1_PASS = "PASS"
 L1_FAIL = "FAIL"
 L1_NOT_EVALUABLE = "NOT_EVALUABLE"
 
-L2_ARMED = "ARMED"
-L2_NOT_ARMED = "NOT_ARMED"
 L2_NOT_EVALUABLE = "NOT_EVALUABLE"
-
-# Shadow L2 (Round 2): logged in diagnostics only, never read by the status step.
-L2S_NOT_EVALUABLE = "NOT_EVALUABLE"
-L2S_CONFIRMED = "CONFIRMED"
-L2S_CANCELLED = "CANCELLED"
-L2S_PULLBACK_NO_SUPPORT = "PULLBACK_NO_SUPPORT"
-L2S_NO_PULLBACK = "NO_PULLBACK"
-L2S_LOG_COLUMNS = (
-    "l2s_state", "l2s_confirmed", "l2s_age", "pb_ref_high", "pb_dip", "pb_active", "pb_depth_atr",
+L2_CONFIRMED = "CONFIRMED"
+L2_CANCELLED = "CANCELLED"
+L2_PULLBACK_NO_SUPPORT = "PULLBACK_NO_SUPPORT"
+L2_NO_PULLBACK = "NO_PULLBACK"
+L2_LOG_COLUMNS = (
+    "l2_state", "l2_confirmed", "l2_age", "pb_ref_high", "pb_dip", "pb_active", "pb_depth_atr",
     "sup_n_valid_zones", "sup_at_support", "sup_zone_bottom", "sup_zone_top", "sup_zone_touches",
     "sup_cancel_level", "sup_broken",
 )
 
-# status_mapping.py (sibling module) owns the status -> shared-UI-group dict; this file
-# only ever produces the status strings above, never the group itself.
-REQUIRED_L2_FIELDS = ("atr_14", "ema_ref", "stoch_k", "stoch_d", "stoch_k_prev", "stoch_d_prev")
+L3_TURNED = "TURNED"
+L3_TURNING = "TURNING"
+L3_NONE = "NONE"
+L3_LOG_COLUMNS = (
+    "l3_eval", "l3_tier", "l3_tier_age", "l3_banked", "l3_provisional", "l3_turn_level", "l3_gap_level",
+    "l3_strong", "l3_kvalley_now", "l3_kvalley_prev", "wk_macd", "l3_rsi_floor", "l3_rsi_pb_min", "l3_rsi_held",
+    "l3_rsivalley_now", "l3_rsivalley_prev", "l3_rsi_hl", "l3_rsi_regime", "mo_K_prev", "mo_D_prev",
+    "mo_computable", "l3_mo_ok", "l3_score", "d_K", "d_D", "d_K_prev", "d_D_prev", "d_cross_up",
+)
+
+# Log columns of retired logic: never dropped, written null on every new row. (The retired
+# row-level keys are listed beside serialize(), in this package's __init__.py.)
+RETIRED_LOG_COLUMNS = ("l2_knife_guard", "stoch_pt_now", "rsi_pt_now", "score_now", "no_live_trigger")
 
 
 @dataclass
@@ -86,20 +80,12 @@ class EvalResult:
     status: str
     evaluated_session: str | None = None  # ISO date of the evaluation bar
     l1_state: str = L1_NOT_EVALUABLE
-    l2_state: str = L2_NOT_EVALUABLE
-    l2_age: int | None = None
-    armed: bool = False
-    # Memory-valid score (L3-R2: points stay valid for L3_TURN_MEMORY_SESSIONS) - feeds
-    # Qualified and the Weekly check marks.
-    l3_score: int | None = None
-    # {"stoch_pts", "rsi_pts", "k_now", "k_prev", "rsi_now", "rsi_prev"} - stoch_pts/rsi_pts
-    # are the memory-valid points, matching l3_score.
-    l3_detail: dict = field(default_factory=dict)
-    # This week's own points only (no memory) - what S-R1's live-trigger test keys off.
-    l3_score_now: int | None = None
-    stoch_flattening: bool | None = None
+    label: str | None = None  # always None since the Round 2 L3 part
+    # Weekly readings {"k_now", "k_prev", "rsi_now", "rsi_prev"}, L1-pass rows only.
+    weekly: dict = field(default_factory=dict)
     macd_turning: bool | None = None
     flags: list = field(default_factory=list)
+    # The daily log's columns, including every L2 and L3 output.
     diagnostics: dict = field(default_factory=dict)
 
 
@@ -163,41 +149,24 @@ def _l1_eval(latest) -> tuple[str, dict]:
     return (L1_PASS if passed else L1_FAIL), pieces
 
 
-def _l2_age_and_armed(df: pd.DataFrame) -> tuple[int | None, bool]:
-    """Sessions since l2_signal was last True (0 = today), searching back at most
-    ARMED_MAX_AGE sessions - that's the only range "armed" ever cares about, so there's
-    no reason to search further."""
-    window = df["l2_signal"].tail(ARMED_MAX_AGE + 1).tolist()  # oldest -> newest
-    for age, signaled in enumerate(reversed(window)):
-        if signaled:
-            return age, True
-    return None, False
-
-
-def _l2_not_evaluable(df: pd.DataFrame, latest) -> bool:
-    if len(df) < L2_MIN_SESSIONS:
-        return True
-    return not all(_finite(latest.get(name)) for name in REQUIRED_L2_FIELDS)
-
-
-def _l2s_eval(df: pd.DataFrame) -> dict:
-    """L2S-R3 and the shadow L2's state, returned as its log columns. A touch (an at-support
-    day in the last L2S_CONFIRM_SESSIONS sessions) counts unless a later close fell below the
+def _l2_eval(df: pd.DataFrame) -> dict:
+    """L2-R3 and the L2 state, returned as its log columns. A touch (an at-support day in
+    the last L2_CONFIRM_SESSIONS sessions) counts unless a later close fell below the
     cancel level fixed on it. The sup_zone_*/sup_cancel_level columns describe the latest
     counting touch. State, first match wins: NOT_EVALUABLE, CONFIRMED, CANCELLED (nothing
     counts and a touch in the window broke), PULLBACK_NO_SUPPORT, NO_PULLBACK."""
-    columns = dict.fromkeys(L2S_LOG_COLUMNS)
-    if len(df) < L2S_MIN_SESSIONS:
-        columns["l2s_state"] = L2S_NOT_EVALUABLE
+    columns = dict.fromkeys(L2_LOG_COLUMNS)
+    if len(df) < L2_MIN_SESSIONS:
+        columns["l2_state"] = L2_NOT_EVALUABLE
         return columns
 
-    window = df.tail(L2S_CONFIRM_SESSIONS)
+    window = df.tail(L2_CONFIRM_SESSIONS)
     closes = window["close"].tolist()
     counting, age, any_broken = None, None, False
-    for pos, touched in enumerate(window["l2s_at_support"].tolist()):  # oldest -> newest
+    for pos, touched in enumerate(window["l2_at_support"].tolist()):  # oldest -> newest
         if not touched:
             continue
-        level = window["l2s_touch_cancel"].iloc[pos]
+        level = window["l2_touch_cancel"].iloc[pos]
         if any(close < level for close in closes[pos + 1 :]):
             any_broken = True
         else:
@@ -206,62 +175,192 @@ def _l2s_eval(df: pd.DataFrame) -> dict:
     latest = df.iloc[-1]
     confirmed = counting is not None
     broken = not confirmed and any_broken
-    pb_active = bool(latest["l2s_pb_active"])
+    pb_active = bool(latest["l2_pb_active"])
     if confirmed:
-        state = L2S_CONFIRMED
+        state = L2_CONFIRMED
     elif broken:
-        state = L2S_CANCELLED
+        state = L2_CANCELLED
     elif pb_active:
-        state = L2S_PULLBACK_NO_SUPPORT
+        state = L2_PULLBACK_NO_SUPPORT
     else:
-        state = L2S_NO_PULLBACK
+        state = L2_NO_PULLBACK
 
-    ref_high, atr_now = latest["l2s_ref_high"], latest["atr_14"]
+    ref_high, atr_now = latest["l2_ref_high"], latest["atr_14"]
     depth = (ref_high - latest["close"]) / atr_now if _finite(atr_now) and atr_now > 0 else None
     columns.update(
-        l2s_state=state, l2s_confirmed=confirmed, l2s_age=age,
-        pb_ref_high=_py(ref_high), pb_dip=bool(latest["l2s_dip"]), pb_active=pb_active,
-        pb_depth_atr=_py(depth), sup_n_valid_zones=int(latest["l2s_n_valid_zones"]),
-        sup_at_support=bool(latest["l2s_at_support"]), sup_broken=broken,
+        l2_state=state, l2_confirmed=confirmed, l2_age=age,
+        pb_ref_high=_py(ref_high), pb_dip=bool(latest["l2_dip"]), pb_active=pb_active,
+        pb_depth_atr=_py(depth), sup_n_valid_zones=int(latest["l2_n_valid_zones"]),
+        sup_at_support=bool(latest["l2_at_support"]), sup_broken=broken,
     )
     if confirmed:
         columns.update(
-            sup_zone_bottom=_py(counting["l2s_touch_bottom"]), sup_zone_top=_py(counting["l2s_touch_top"]),
-            sup_zone_touches=int(counting["l2s_touch_count"]),
-            sup_cancel_level=_py(counting["l2s_touch_cancel"]),
+            sup_zone_bottom=_py(counting["l2_touch_bottom"]), sup_zone_top=_py(counting["l2_touch_top"]),
+            sup_zone_touches=int(counting["l2_touch_count"]),
+            sup_cancel_level=_py(counting["l2_touch_cancel"]),
         )
     return columns
 
 
-def _points(latest, key: str) -> int:
-    value = latest.get(key)
-    return int(value) if _finite(value) else 0
+def _l3_tier_at(k: float, k_prev: float, d: float, d_prev: float) -> str:
+    """L3-R1 on one session's weekly readings. TURNED: %K up from at or below L3_K_CEIL.
+    TURNING: %K not up, but the K-D gap above the previous bar's. A missing reading compares
+    False, so it can never produce a tier."""
+    low_enough = k_prev <= L3_K_CEIL
+    if k > k_prev and low_enough:
+        return L3_TURNED
+    if (k - d) > (k_prev - d_prev) and k <= k_prev and low_enough:
+        return L3_TURNING
+    return L3_NONE
 
 
-def _l3_scores_and_detail(latest) -> tuple[int, int, dict]:
-    """(score, score_now, detail). The weekly point logic itself (stoch rising from the
-    floor; RSI rising inside the L3_RSI_LO..L3_RSI_HI band; 25-session turn memory) is
-    computed per session in gates.py - this just sums what it handed over:
-    score = memory-valid stoch + RSI points (Qualified, Weekly check marks);
-    score_now = this week's own points only (S-R1 live trigger)."""
-    k_now, k_prev = latest.get("weekly_k_now"), latest.get("weekly_k_prev")
-    rsi_now, rsi_prev = latest.get("weekly_rsi_now"), latest.get("weekly_rsi_prev")
+def _l3_anchor(sessions: list[dict]) -> dict:
+    """L3-R1: today's anchor from the recent sessions, oldest -> newest with today last, each
+    {"k", "k_prev", "d", "d_prev", "week_end"} as the weekly series stood at that close.
 
-    stoch_pts, rsi_pts = _points(latest, "stoch_pts_mem"), _points(latest, "rsi_pts_mem")
-    score_now = _points(latest, "stoch_pt_now") + _points(latest, "rsi_pt_now")
+    A session can supply the anchor if it is today or ended its week (a banked turn), and
+    it holds as long as today's %K is at or below L3_K_CEIL and has not fallen back below
+    the level it turned from (TURNED), or today's K-D gap is not below the gap stored on
+    that session (TURNING). TURNED beats TURNING; within a tier the youngest wins. Returns
+    {"tier", "age", "banked", "turn_level", "gap_level", "position"}, position being the
+    chosen session's index in `sessions`; all but tier are None when there is no anchor."""
+    window = sessions[-L3_VALID_SESSIONS:]
+    k_now, d_now = window[-1]["k"], window[-1]["d"]
+    valid: dict[str, dict] = {}
+    for age, session in enumerate(reversed(window)):
+        if age > 0 and not session["week_end"]:
+            continue
+        tier = _l3_tier_at(session["k"], session["k_prev"], session["d"], session["d_prev"])
+        if tier == L3_NONE or tier in valid or not k_now <= L3_K_CEIL:
+            continue
+        turn_level = session["k_prev"]
+        gap_level = session["k_prev"] - session["d_prev"]
+        holds = k_now >= turn_level if tier == L3_TURNED else (k_now - d_now) >= gap_level
+        if holds:
+            valid[tier] = {
+                "tier": tier, "age": age, "banked": bool(session["week_end"]),
+                "turn_level": turn_level, "gap_level": gap_level,
+                "position": len(sessions) - 1 - age,
+            }
+    none = {"tier": L3_NONE, "age": None, "banked": None, "turn_level": None, "gap_level": None, "position": None}
+    return valid.get(L3_TURNED) or valid.get(L3_TURNING) or none
 
-    detail = {
-        "stoch_pts": stoch_pts, "rsi_pts": rsi_pts,
-        "k_now": k_now, "k_prev": k_prev, "rsi_now": rsi_now, "rsi_prev": rsi_prev,
+
+def _l3_strong(tier: str, valley_now, valley_prev) -> bool:
+    """L3-R2 StrongTurned: a TURNED anchor whose latest %K valley is higher than the one
+    before. A missing valley fails closed."""
+    return bool(tier == L3_TURNED and _finite(valley_now) and _finite(valley_prev) and valley_now > valley_prev)
+
+
+def _l3_rsi_regime(macd_line, rsi_pb_min, valley_now, valley_prev) -> dict:
+    """L3-R3, as its log columns: weekly RSI held at or above its floor through the
+    pullback AND its latest valley is higher than the one before. The floor is the lower
+    one only while the weekly MACD line is above zero."""
+    floor = L3_RSI_FLOOR_UP if _finite(macd_line) and macd_line > 0 else L3_RSI_FLOOR_OTHER
+    held = bool(_finite(rsi_pb_min) and rsi_pb_min >= floor)
+    higher_low = bool(_finite(valley_now) and _finite(valley_prev) and valley_now > valley_prev)
+    return {
+        "l3_rsi_floor": floor, "l3_rsi_held": held, "l3_rsi_hl": higher_low,
+        "l3_rsi_regime": held and higher_low,
     }
-    return stoch_pts + rsi_pts, score_now, detail
 
 
-def _stoch_flattening(latest) -> bool:
-    k_now, k_prev, k_prevprev = latest.get("weekly_k_now"), latest.get("weekly_k_prev"), latest.get("weekly_k_prevprev")
-    if not all(_finite(v) for v in (k_now, k_prev, k_prevprev)):
-        return False
-    return bool(k_now <= FLAT_ZONE and abs(k_now - k_prev) <= FLAT_TOL and (k_prev - k_prevprev) <= -FLAT_PRIOR_FALL)
+def _l3_monthly(mo_k, mo_d, mo_k_prev, mo_d_prev) -> tuple[bool, bool]:
+    """L3-R4: (computable, ok). Computable as in L1-R1, i.e. the latest completed month has
+    both K and D. Ok when K is up on the month before, or the K-D gap is above that month's
+    (which needs that month's D too). The level is not tested."""
+    if not (_finite(mo_k) and _finite(mo_d)):
+        return False, False
+    up = _finite(mo_k_prev) and mo_k > mo_k_prev
+    narrowing = _finite(mo_k_prev) and _finite(mo_d_prev) and (mo_k - mo_d) > (mo_k_prev - mo_d_prev)
+    return True, bool(up or narrowing)
+
+
+def _l3_score(tier: str, strong: bool, rsi_regime: bool, mo_ok: bool) -> int | None:
+    """L3-R5 score, 1..5: the anchor's base plus each bonus. None without an anchor."""
+    base = {L3_TURNED: L3_W_TURNED, L3_TURNING: L3_W_TURNING}.get(tier)
+    if base is None:
+        return None
+    return base + L3_W_STRONG * strong + L3_W_RSI * rsi_regime + L3_W_MONTHLY * mo_ok
+
+
+def _l3_eval(df: pd.DataFrame, evaluable: bool) -> dict:
+    """The L3 log columns (L3-R1..R4, the L3-R5 score and L3-R6's daily stoch). When the
+    ticker isn't evaluable (L1 not PASS, or under L3_MIN_WEEKS completed weeks) l3_eval is
+    False and every other column is None."""
+    columns = dict.fromkeys(L3_LOG_COLUMNS)
+    columns["l3_eval"] = evaluable
+    if not evaluable:
+        return columns
+
+    latest = df.iloc[-1]
+    window = df.tail(L3_VALID_SESSIONS)
+    sessions = [
+        {
+            "k": row["wk_s_k"], "k_prev": row["wk_s_k_prev"], "d": row["wk_s_d"], "d_prev": row["wk_s_d_prev"],
+            "week_end": bool(row["wk_s_week_end"]),
+        }
+        for row in window.to_dict("records")
+    ]
+    anchor = _l3_anchor(sessions)
+    tier = anchor["tier"]
+    # StrongTurned reads the %K valleys as they stood on the anchor's own session.
+    kvalley_now = kvalley_prev = None
+    if tier == L3_TURNED:
+        fired = window.iloc[anchor["position"]]
+        kvalley_now, kvalley_prev = fired.get("wk_s_kvalley_now"), fired.get("wk_s_kvalley_prev")
+    strong = _l3_strong(tier, kvalley_now, kvalley_prev)
+
+    regime = _l3_rsi_regime(
+        latest.get("wk_macd"), latest.get("wk_rsi_pb_min"),
+        latest.get("wk_rsivalley_now"), latest.get("wk_rsivalley_prev"),
+    )
+    mo_computable, mo_ok = _l3_monthly(
+        latest.get("mo_K"), latest.get("mo_D"), latest.get("mo_K_prev"), latest.get("mo_D_prev")
+    )
+
+    daily = [latest.get(name) for name in ("d_K", "d_D", "d_K_prev", "d_D_prev")]
+    d_k, d_d, d_k_prev, d_d_prev = daily
+    d_cross_up = bool(d_k > d_d and d_k_prev <= d_d_prev) if all(_finite(v) for v in daily) else None
+
+    columns.update(
+        l3_tier=tier,
+        l3_tier_age=anchor["age"],
+        l3_banked=anchor["banked"],
+        # A live tick on a day that doesn't end its week: it may be gone by Friday.
+        l3_provisional=bool(tier != L3_NONE and not sessions[-1]["week_end"] and anchor["age"] == 0),
+        l3_turn_level=_py(anchor["turn_level"]),
+        l3_gap_level=_py(anchor["gap_level"]),
+        l3_strong=strong,
+        l3_kvalley_now=_py(kvalley_now),
+        l3_kvalley_prev=_py(kvalley_prev),
+        wk_macd=_py(latest.get("wk_macd")),
+        **regime,
+        l3_rsi_pb_min=_py(latest.get("wk_rsi_pb_min")),
+        l3_rsivalley_now=_py(latest.get("wk_rsivalley_now")),
+        l3_rsivalley_prev=_py(latest.get("wk_rsivalley_prev")),
+        mo_K_prev=_py(latest.get("mo_K_prev")),
+        mo_D_prev=_py(latest.get("mo_D_prev")),
+        mo_computable=mo_computable,
+        l3_mo_ok=mo_ok,
+        l3_score=_l3_score(tier, strong, regime["l3_rsi_regime"], mo_ok),
+        d_K=_py(d_k), d_D=_py(d_d), d_K_prev=_py(d_k_prev), d_D_prev=_py(d_d_prev),
+        d_cross_up=d_cross_up,
+    )
+    return columns
+
+
+def _status(l1_state: str, l3_eval: bool, l2_state: str, tier, rsi_regime, mo_ok) -> str:
+    """L3-R5: Qualified and Developing each need L1 pass, a CONFIRMED L2, the anchor and
+    BOTH confirmations; the tier picks which. Everything else is Monitored."""
+    if l1_state != L1_PASS or not l3_eval or l2_state != L2_CONFIRMED:
+        return STATUS_MONITORED
+    if rsi_regime and mo_ok:
+        if tier == L3_TURNED:
+            return STATUS_QUALIFIED
+        if tier == L3_TURNING:
+            return STATUS_DEVELOPING
+    return STATUS_MONITORED
 
 
 def _macd_hist_steady_decline(latest) -> bool:
@@ -284,9 +383,9 @@ def _macd_hist_steady_decline(latest) -> bool:
     return bool(hist_now > completed[0])
 
 
-def _log_columns(latest, l1_pieces: dict, score_now: int, no_live_trigger: bool) -> dict:
-    """The Round 1 and Round 2 daily-log columns (change notes' "Log additions"), stored
-    under the row's `diagnostics` so each new rule can be reviewed on its own."""
+def _log_columns(latest, l1_pieces: dict) -> dict:
+    """The L1 daily-log columns (change notes' "Log additions"), stored under the row's
+    `diagnostics` so each rule can be reviewed on its own, plus the retired ones as null."""
     return {
         **l1_pieces,
         "wk_ema21": _py(latest.get("wk_ema21")),
@@ -294,11 +393,7 @@ def _log_columns(latest, l1_pieces: dict, score_now: int, no_live_trigger: bool)
         "mo_D": _py(latest.get("mo_D")),
         "mo_Kmax4": _py(latest.get("mo_Kmax4")),
         "mo_Dmax4": _py(latest.get("mo_Dmax4")),
-        "l2_knife_guard": bool(latest.get("l2_knife_guard") or False),
-        "stoch_pt_now": _points(latest, "stoch_pt_now"),
-        "rsi_pt_now": _points(latest, "rsi_pt_now"),
-        "score_now": score_now,
-        "no_live_trigger": no_live_trigger,
+        **dict.fromkeys(RETIRED_LOG_COLUMNS),
     }
 
 
@@ -311,65 +406,42 @@ def evaluate_stock(ticker: str, df: pd.DataFrame) -> EvalResult:
     )
 
     l1_state, l1_pieces = _l1_eval(latest)
-    not_evaluable = _l2_not_evaluable(df, latest)
-    l2_age, armed = (None, False) if not_evaluable else _l2_age_and_armed(df)
-    l2_state = L2_NOT_EVALUABLE if not_evaluable else (L2_ARMED if armed else L2_NOT_ARMED)
-    score_now = _points(latest, "stoch_pt_now") + _points(latest, "rsi_pt_now")
-    l2s_columns = _l2s_eval(df)  # shadow L2: independent of L1, logged only
+    l2_columns = _l2_eval(df)  # independent of L1
+    l3_evaluable = l1_state == L1_PASS and bool(latest.get("l1_completed_weeks") >= L3_MIN_WEEKS)
+    l3_columns = _l3_eval(df, l3_evaluable)
 
-    common = dict(
-        ticker=ticker,
-        evaluated_session=evaluated_session,
-        l1_state=l1_state,
-        l2_state=l2_state,
-        l2_age=l2_age,
-        armed=armed,
+    flags: list = []
+    if l1_state == L1_FAIL:
+        flags.append("L1_FAILED")
+        if l1_pieces["l1_r1_cut"]:
+            flags.append("L1_BREAKDOWN")
+    elif l1_state == L1_NOT_EVALUABLE:
+        flags.append("NOT_EVALUABLE")
+
+    status = _status(
+        l1_state, l3_evaluable, l2_columns["l2_state"],
+        l3_columns["l3_tier"], l3_columns["l3_rsi_regime"], l3_columns["l3_mo_ok"],
     )
 
-    def diagnostics(no_live_trigger: bool) -> dict:
-        return {
-            "close": latest.get("close"), "atr_14": latest.get("atr_14"),
-            **_log_columns(latest, l1_pieces, score_now, no_live_trigger),
-            **l2s_columns,
+    weekly, macd_turning = {}, None
+    if l1_state == L1_PASS:
+        weekly = {
+            name: _py(latest.get(f"weekly_{name}")) for name in ("k_now", "k_prev", "rsi_now", "rsi_prev")
         }
-
-    if l1_state != L1_PASS:
-        flags = []
-        if l1_state == L1_FAIL:
-            flags.append("L1_FAILED")
-            if l1_pieces["l1_r1_cut"]:
-                flags.append("L1_BREAKDOWN")
-            if armed:
-                flags.append("DAILY_SIGNAL_IN")
-        else:
-            flags.append("NOT_EVALUABLE")
-        return EvalResult(status=STATUS_MONITORED, flags=flags, diagnostics=diagnostics(False), **common)
-
-    l3_score, l3_score_now, l3_detail = _l3_scores_and_detail(latest)
-    stoch_flattening = _stoch_flattening(latest)
-    macd_turning = _macd_hist_steady_decline(latest)
-    flags: list = []
-    no_live_trigger = False
-    if armed and l3_score >= L3_QUALIFY_MIN:
-        status = STATUS_QUALIFIED
-    elif armed or l3_score_now >= L3_LIVE_TRIGGER_MIN:
-        status = STATUS_DEVELOPING
-    else:
-        # S-R1: Trend passes but there is no live trigger - no armed daily signal and no
-        # weekly point lit this week (a point carried by turn memory doesn't count). Nothing
-        # to time right now, so it sits with the watch-and-wait names in Monitored.
-        status = STATUS_MONITORED
-        no_live_trigger = True
-        flags.append("NO_LIVE_TRIGGER")
+        macd_turning = _macd_hist_steady_decline(latest)
 
     return EvalResult(
+        ticker=ticker,
         status=status,
-        l3_score=l3_score,
-        l3_score_now=l3_score_now,
-        l3_detail=l3_detail,
-        stoch_flattening=stoch_flattening,
+        evaluated_session=evaluated_session,
+        l1_state=l1_state,
+        weekly=weekly,
         macd_turning=macd_turning,
         flags=flags,
-        diagnostics=diagnostics(no_live_trigger),
-        **common,
+        diagnostics={
+            "close": _py(latest.get("close")), "atr_14": _py(latest.get("atr_14")),
+            **_log_columns(latest, l1_pieces),
+            **l2_columns,
+            **l3_columns,
+        },
     )

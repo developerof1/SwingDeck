@@ -13,7 +13,6 @@ from src.setups.momentum_continuation.gates import add_continuation_indicators
 from src.setups.momentum_continuation.rules_engine import EvalResult, evaluate_stock
 from src.setups.momentum_continuation.status_mapping import (
     STATUS_TO_GROUP,
-    flattening_badge_text,
     macd_turning_badge_text,
     row_text,
 )
@@ -25,23 +24,30 @@ LABEL = "Momentum Continuation"
 add_indicators = add_continuation_indicators
 evaluate = evaluate_stock
 
+# Row keys of retired logic: never dropped, written null on every new row. The *_old three
+# held the earlier daily signal's and weekly score's values under the names l2_state,
+# l2_age and l3_score, which now belong to the new L2/L3 (in `diagnostics`).
+RETIRED_ROW_KEYS = ("l2_state_old", "l2_age_old", "armed", "l3_score_old", "l3_score_now", "stoch_flattening")
+# Retired entries of l3_detail; its weekly readings are still written.
+RETIRED_DETAIL_KEYS = ("stoch_pts", "rsi_pts")
+WEEKLY_DETAIL_KEYS = ("k_now", "k_prev", "rsi_now", "rsi_prev")
+
 
 def serialize(result: EvalResult) -> dict:
     """The per-ticker row fields this setup owns - ticker/name are generic and attached
     by refresh_job.py itself, not included here."""
     return {
         "status": result.status,
+        "label": result.label,
         "ui_group": group_for_status(result.status, STATUS_TO_GROUP),
         "evaluated_session": result.evaluated_session,
         "l1_state": result.l1_state,
-        "l2_state": result.l2_state,
-        "l2_age": result.l2_age,
-        "armed": result.armed,
-        "l3_score": result.l3_score,
-        "l3_detail": result.l3_detail,
-        "l3_score_now": result.l3_score_now,
+        **dict.fromkeys(RETIRED_ROW_KEYS),
+        "l3_detail": {
+            **dict.fromkeys(RETIRED_DETAIL_KEYS),
+            **{key: result.weekly.get(key) for key in WEEKLY_DETAIL_KEYS},
+        },
         "flags": result.flags,
-        "stoch_flattening": result.stoch_flattening,
         "macd_turning": result.macd_turning,
         "diagnostics": result.diagnostics,
     }
@@ -56,18 +62,11 @@ def reason_for(result: dict) -> tuple[str, bool]:
 
 
 def badge_for(result: dict) -> list[tuple[str, str]]:
-    """The row-level informational badges (Part A §8): STOCH FLATTENING and MACD
-    TURNING, right-aligned, muted/neutral, shown only on Developing rows where each
-    applies. Each is paired with its own CSS class so they render in different colors;
-    neither ever changes score or status."""
-    badges = []
-    flattening_text = flattening_badge_text(result)
-    if flattening_text:
-        badges.append((flattening_text, "sd-row-flattening-badge"))
+    """The row-level informational badge (Part A §8): MACD TURNING, right-aligned,
+    muted/neutral, shown only on Developing rows where it applies. It never changes score
+    or status."""
     macd_text = macd_turning_badge_text(result)
-    if macd_text:
-        badges.append((macd_text, "sd-row-macd-badge"))
-    return badges
+    return [(macd_text, "sd-row-macd-badge")] if macd_text else []
 
 
 SETUP = Setup(

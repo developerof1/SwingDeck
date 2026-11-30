@@ -39,6 +39,6 @@ class Setup:
     # qualified/developing/other dispatch in app.py with a setup-owned one.
     reason_for: Callable[[dict], tuple[str, bool]]
     # serialized row -> a list of (text, css_class) right-aligned row badges (e.g.
-    # Momentum Continuation's STOCH FLATTENING / MACD TURNING), possibly empty.
+    # Momentum Continuation's MACD TURNING), possibly empty.
     # Defaulted so a setup with no such badges doesn't need to implement this at all.
     badge_for: Callable[[dict], list[tuple[str, str]]] = lambda result: []
