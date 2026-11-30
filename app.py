@@ -183,46 +183,22 @@ div[data-testid="stMarkdownContainer"] .sd-row * {
     background: rgba(148, 163, 184, 0.18);
     color: rgba(250, 250, 250, 0.75) !important;
 }
-/* Momentum Continuation's Trend/Daily/Weekly check glyphs (docs/Momentum Continuation -
+/* Momentum Continuation's Trend/Pullback/Strength check glyphs (docs/Momentum Continuation -
    V2 Logic Improvement Specs.md Part C) - muted teal-green/muted orange, deliberately
-   not red/green, so a failing leg doesn't read as an alarm. Declared after
-   .sd-row-reason's own "* -> same muted gray, !important" rule above so these win the
-   specificity tie on source order. */
+   not red/green, so a failing check doesn't read as an alarm; neutral for "turning" and
+   muted gray for "not evaluated". Declared after .sd-row-reason's own "* -> same muted
+   gray, !important" rule above so these win the specificity tie on source order. */
 .sd-check-pass {
     color: #5eb8a4 !important;
 }
 .sd-check-fail {
     color: #c99a5c !important;
 }
-/* STOCH FLATTENING row badge (Part C) - light/muted, never an alert color. Sits in
-   .sd-row-status beside the dot, on the right end of .sd-row-top (see .sd-row-top's
-   justify-content: space-between below). */
-.sd-row-flattening-badge {
-    display: inline-block;
-    background: rgba(226, 232, 240, 0.12);
+.sd-check-turning {
     color: rgba(226, 232, 240, 0.85) !important;
-    border-radius: 4px;
-    padding: 0.15rem 0.55rem;
-    font-weight: 600;
-    font-size: 0.85rem;
-    letter-spacing: 0.03em;
-    white-space: nowrap;
-    flex-shrink: 0;
 }
-/* MACD TURNING row badge - same treatment as STOCH FLATTENING above (muted, never an
-   alert color), just a different hue so the two read as distinct badges when both show
-   on the same Developing row. */
-.sd-row-macd-badge {
-    display: inline-block;
-    background: rgba(147, 197, 253, 0.12);
-    color: rgba(147, 197, 253, 0.85) !important;
-    border-radius: 4px;
-    padding: 0.15rem 0.55rem;
-    font-weight: 600;
-    font-size: 0.85rem;
-    letter-spacing: 0.03em;
-    white-space: nowrap;
-    flex-shrink: 0;
+.sd-check-none {
+    color: rgba(250, 250, 250, 0.4) !important;
 }
 .sd-row-status {
     display: flex;
@@ -434,9 +410,8 @@ div[class*="st-key-sd_tile_"] {
     font-size: 0.85rem;
     white-space: nowrap;
 }
-/* Tile bottom row (height always reserved): "Pinned as ..." on the left, the setup's badges on
-   the right. Badges use the same small size as the setup tag chip so the two read as one family
-   (the row's own badge size, .85rem, is larger). */
+/* Tile bottom row (height always reserved): "Pinned as ..." on the left, the setup's badges (if
+   it has any) on the right. */
 .sd-tile-bottom {
     display: flex;
     align-items: center;
@@ -451,11 +426,6 @@ div[class*="st-key-sd_tile_"] {
     align-items: center;
     gap: 0.4rem;
     margin-left: auto;
-}
-.sd-tile-badges .sd-row-flattening-badge,
-.sd-tile-badges .sd-row-macd-badge {
-    font-size: 0.7rem;
-    padding: 0.1rem 0.45rem;
 }
 .sd-tile-tag {
     display: inline-block;
@@ -947,9 +917,9 @@ def render_tile(pin: dict, setup: Setup, results_by_ticker: dict[str, dict]) -> 
 
     # Status state 1 (always): the CURRENT group, spelled out next to its dot, top-right beside
     # the pin button. Status state 2 (only when it differs from pin time): the "Pinned as ..."
-    # text bottom-left. The setup's badges (MACD TURNING etc.) share that bottom row on the
-    # right - it is a reserved-height row anyway - so the top row is only tag + status and the
-    # ticker/name line below gets the tile's full width.
+    # text bottom-left. A setup's badges, if any, share that bottom row on the right - it is a
+    # reserved-height row anyway - so the top row is only tag + status and the ticker/name line
+    # below gets the tile's full width.
     status_label = GROUP_NAME.get(result.get("ui_group", GROUP_UNKNOWN), "Unknown")
     top_html = (
         '<div class="sd-tile-top">'

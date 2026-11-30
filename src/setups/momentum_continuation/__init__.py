@@ -5,17 +5,13 @@ columns), rules_engine.py (pure evaluation logic), status_mapping.py (this setup
 status->group mapping and all of Part C's row copy). Nothing outside this package
 should ever need to import from gates/rules_engine/status_mapping directly - only
 app.py/refresh_job.py's generic Setup/list_setups() plumbing, and this adapter's own
-serialize()/reason_for()/badge_for(), touch this setup's internals.
+serialize()/reason_for(), touch this setup's internals.
 """
 
 from src.setups.base import Setup
 from src.setups.momentum_continuation.gates import add_continuation_indicators
 from src.setups.momentum_continuation.rules_engine import EvalResult, evaluate_stock
-from src.setups.momentum_continuation.status_mapping import (
-    STATUS_TO_GROUP,
-    macd_turning_badge_text,
-    row_text,
-)
+from src.setups.momentum_continuation.status_mapping import STATUS_TO_GROUP, row_text
 from src.status_groups import group_for_status
 
 ID = "momentum_continuation"
@@ -61,14 +57,6 @@ def reason_for(result: dict) -> tuple[str, bool]:
     return row_text(result), False
 
 
-def badge_for(result: dict) -> list[tuple[str, str]]:
-    """The row-level informational badge (Part A §8): MACD TURNING, right-aligned,
-    muted/neutral, shown only on Developing rows where it applies. It never changes score
-    or status."""
-    macd_text = macd_turning_badge_text(result)
-    return [(macd_text, "sd-row-macd-badge")] if macd_text else []
-
-
 SETUP = Setup(
     id=ID,
     label=LABEL,
@@ -76,5 +64,4 @@ SETUP = Setup(
     evaluate=evaluate,
     serialize=serialize,
     reason_for=reason_for,
-    badge_for=badge_for,
 )

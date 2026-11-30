@@ -1,7 +1,7 @@
 """Covers the setup registry (src/setups/__init__.py, src/setups/base.py) and the
 Momentum Continuation adapter (src/setups/momentum_continuation/__init__.py) - a pure
 wrap of rules_engine.evaluate_stock/gates.add_continuation_indicators plus the
-serialize()/reason_for()/badge_for() logic. The underlying gate math itself is already
+serialize()/reason_for() logic. The underlying gate math itself is already
 covered by test_momentum_continuation_gates.py/test_momentum_continuation_rules_engine.py;
 these tests only check the wrap is faithful.
 """
@@ -73,32 +73,23 @@ def test_serialize_round_trips_every_eval_result_field():
 
 
 @pytest.mark.parametrize(
-    "status, l1_state, group, text",
+    "status, l1_state, group",
     [
-        (STATUS_QUALIFIED, L1_PASS, GROUP_QUALIFIED, ""),
-        (STATUS_DEVELOPING, L1_PASS, GROUP_DEVELOPING, ""),
-        (STATUS_MONITORED, L1_FAIL, GROUP_OTHER, 'Trend <span class="sd-check-fail">✗</span>'),
-        (STATUS_MONITORED, L1_NOT_EVALUABLE, GROUP_OTHER, "Trend (not enough history yet)"),
+        (STATUS_QUALIFIED, L1_PASS, GROUP_QUALIFIED),
+        (STATUS_DEVELOPING, L1_PASS, GROUP_DEVELOPING),
+        (STATUS_MONITORED, L1_FAIL, GROUP_OTHER),
+        (STATUS_MONITORED, L1_NOT_EVALUABLE, GROUP_OTHER),
     ],
 )
-def test_reason_for_a_new_row_is_never_marked_invalid(status, l1_state, group, text):
+def test_reason_for_a_new_row_is_never_marked_invalid(status, l1_state, group):
     row = momentum_continuation.serialize(EvalResult(ticker="XYZ", status=status, l1_state=l1_state))
     assert row["ui_group"] == group
-    assert momentum_continuation.reason_for(row) == (text, False)
+    text, is_invalid = momentum_continuation.reason_for(row)
+    assert text.startswith("Trend ") and is_invalid is False
 
 
-def test_badge_for_returns_macd_turning_pill_only_on_developing_rows_with_the_flag():
+def test_momentum_continuation_has_no_row_badges():
     turning = EvalResult(ticker="SWK", status=STATUS_DEVELOPING, l1_state=L1_PASS, macd_turning=True)
-    not_turning = EvalResult(ticker="ROKU", status=STATUS_DEVELOPING, l1_state=L1_PASS, macd_turning=False)
-    qualified = EvalResult(ticker="AVGO", status=STATUS_QUALIFIED, l1_state=L1_PASS, macd_turning=True)
-
-    assert momentum_continuation.badge_for(momentum_continuation.serialize(turning)) == [
-        ("MACD TURNING", "sd-row-macd-badge")
-    ]
-    assert momentum_continuation.badge_for(momentum_continuation.serialize(not_turning)) == []
-    assert momentum_continuation.badge_for(momentum_continuation.serialize(qualified)) == []
-
-
-def test_badge_for_ignores_the_retired_flattening_flag_on_a_stored_row():
-    stored = {"status": STATUS_DEVELOPING, "stoch_flattening": True, "macd_turning": False}
-    assert momentum_continuation.badge_for(stored) == []
+    row = momentum_continuation.serialize(turning)
+    assert row["macd_turning"] is True  # still logged, just not shown
+    assert momentum_continuation.SETUP.badge_for(row) == []

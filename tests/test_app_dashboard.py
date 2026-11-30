@@ -1,9 +1,12 @@
-"""The existing dashboard against rows from the Round 2 L3 build (L3 change note fixture
-16(c)): retired and null fields must not error it. A copy of app.py runs from a temporary
-folder so it reads fixture results/ and state/; watchlists and src/ are the real ones.
-How it looks is not checked - the copy for the new chain is a later UI part."""
+"""The dashboard against rows from the real engine: it loads without error (L3 change note
+fixture 16(c)) and shows the Round 2 UI part's second line on list rows and pinned tiles,
+with the old copy and badges gone (UI change note fixture 10). Also the state right after
+the full reset, before any row has been re-evaluated. A copy of app.py runs from a temporary
+folder so it reads fixture results/ and state/; watchlists and src/ are the real ones. How it
+looks is not checked here."""
 
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -22,7 +25,7 @@ WATCHLIST = "ai_trade_names"
 SETUP = "momentum_continuation"
 
 TURNING = {"wk_s_k": 29.0, "wk_s_k_prev": 30.0, "wk_s_d": 36.0, "wk_s_d_prev": 40.0}
-# Negative, shrinking weekly MACD histogram: the MACD TURNING badge.
+# Negative, shrinking weekly MACD histogram: what used to raise the MACD TURNING badge.
 MACD = {"weekly_hist_now": -0.05, "weekly_hist_t1": -0.1, "weekly_hist_t2": -0.2, "weekly_hist_t3": -0.3}
 SCENARIOS = {
     "QUALIFIED": ("QUALIFIED", {}),
@@ -31,6 +34,15 @@ SCENARIOS = {
     "L1_FAIL": ("MONITORED", {"l1_ema50": 95.0, "l1_wclose": 90.0}),
     "NOT_EVALUABLE": ("MONITORED", {"l1_completed_weeks": 20}),
 }
+EXPECTED_LINES = {
+    "QUALIFIED": "Trend ✓ Pullback ✓ Strength ✓ (Stoch +2, RSI +1, Mo ↗ +1) | Score 4/5",
+    "DEVELOPING": "Trend ✓ Pullback ✓ Strength ↗ (Stoch +1, RSI +1, Mo ↗ +1) | Score 3/5",
+    "L1_PASS": "Trend ✓ Pullback ✕ Strength –",
+    "L1_FAIL": "Trend ✕ Pullback ✓ Strength –",
+    "NOT_EVALUABLE": "Trend (not enough history yet) Pullback ✓ Strength –",
+}
+NO_EVALUATION = "Trend – Pullback – Strength –"
+OLD_COPY = ("to confirm", "Daily", "Weekly", "FLATTENING", "MACD TURNING", "/4")
 
 
 def _watchlist_tickers() -> list[str]:
@@ -73,17 +85,51 @@ def dashboard(tmp_path, monkeypatch):
     return at, tickers
 
 
-def test_fixture_16c_dashboard_loads_new_rows_without_error(dashboard):
-    at, tickers = dashboard
+def _text(html: str) -> str:
+    return re.sub(r"<[^>]+>", "", html)
+
+
+def _run_with_monitored_open(at, setup_starts_collapsed=False) -> list[str]:
     at.run()
     assert not at.exception, [e.value for e in at.exception]
+    if setup_starts_collapsed:
+        at.button(key=f"sd_setup_toggle_{WATCHLIST}_{SETUP}").click().run()
     at.toggle(key=f"sd_other_{WATCHLIST}_{SETUP}").set_value(True).run()
     assert not at.exception, [e.value for e in at.exception]
+    return [str(h.value) for h in at.html]
 
-    html = "\n".join(str(h.value) for h in at.html)
-    for ticker in tickers.values():
-        assert f">{ticker}<" in html
+
+def test_dashboard_shows_the_new_line_on_rows_and_pinned_tiles(dashboard):
+    at, tickers = dashboard
+    blocks = _run_with_monitored_open(at)
+
+    for name, ticker in tickers.items():
+        of_ticker = [_text(b) for b in blocks if f">{ticker}<" in b]
+        pinned = name in ("QUALIFIED", "DEVELOPING", "L1_FAIL")
+        assert len(of_ticker) == (2 if pinned else 1), name  # list row, plus a wall tile if pinned
+        assert all(EXPECTED_LINES[name] in text for text in of_ticker), (name, of_ticker)
+
+    html = "\n".join(blocks)
     assert "1 Qualified" in html and "1 Developing" in html and "4 Monitored" in html
-    assert "MACD TURNING" in html
-    # Retired fields render as nothing, never as a literal None.
-    assert "None" not in html and "STOCH FLATTENING" not in html
+    assert NO_EVALUATION in _text(html)  # the all-null row
+    # Fixture 10, on everything rendered; retired fields never print as a literal None.
+    assert not [text for text in (*OLD_COPY, "None") if text in html]
+
+
+def test_dashboard_right_after_the_full_reset(dashboard, tmp_path):
+    at, tickers = dashboard
+    path = tmp_path / "results" / f"{WATCHLIST}.json"
+    doc = json.loads(path.read_text())
+    rows = doc["setups"][SETUP]["results"]
+    doc["setups"][SETUP]["results"] = [{"ticker": r["ticker"], "name": r["name"]} for r in rows]
+    path.write_text(json.dumps(doc))
+    (tmp_path / "state" / "refresh_queue.json").write_text(json.dumps({"remaining": [r["ticker"] for r in rows]}))
+
+    # With nothing Qualified or Developing, the setup section starts collapsed.
+    blocks = _run_with_monitored_open(at, setup_starts_collapsed=True)
+
+    html = "\n".join(blocks)
+    assert "0 Qualified" in html and "0 Developing" in html and f"{len(rows)} Monitored" in html
+    for name in ("QUALIFIED", "DEVELOPING", "L1_FAIL"):  # the pins stay on the wall
+        tile = [_text(b) for b in blocks if f">{tickers[name]}<" in b and "sd-tile-bottom" in b]
+        assert len(tile) == 1 and NO_EVALUATION in tile[0] and f"{name} Inc" in tile[0]
