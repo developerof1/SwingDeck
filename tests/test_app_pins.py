@@ -1,10 +1,11 @@
-"""End-to-end UI tests for the pin feature, driving app.py through Streamlit's AppTest against
-the real committed results/ and watchlists/ files and an in-memory user-data store (no token,
-no network). Rows are picked from whatever the current results hold, so these assert behavior,
-not specific tickers."""
+"""End-to-end UI tests for the pin feature, driving app.py through Streamlit's AppTest with an
+in-memory user-data store (no token, no network). A copy of app.py runs from a temporary folder
+beside fixed results/, so the tests don't depend on what the last refresh stored (a reset, or a
+night with nothing Qualified, must not break them); watchlists and src/ are the real ones."""
 
 import json
 import os
+import shutil
 
 import pytest
 import requests
@@ -18,10 +19,13 @@ APP = os.path.join(ROOT, "app.py")
 SETUP = "momentum_continuation"
 MASTER = "master_watchlist"
 NOW = "2026-11-23T14:05Z"
+RESULTS_DIR = None  # set per test by fixed_results
+# The first rows of each watchlist, by alphabetical ticker; every other row is Monitored.
+LEADING_GROUPS = ["developing"] * 5 + ["qualified"] * 3
 
 
 def _results(watchlist_id=MASTER):
-    with open(os.path.join(ROOT, "results", f"{watchlist_id}.json")) as f:
+    with open(os.path.join(RESULTS_DIR, f"{watchlist_id}.json")) as f:
         return json.load(f)["setups"][SETUP]["results"]
 
 
@@ -38,6 +42,21 @@ def _group_tickers(group):
 def no_real_network(monkeypatch):
     # app.py's catch-up refresh trigger may POST to GitHub when a dispatch token exists locally.
     monkeypatch.setattr(requests, "post", lambda *args, **kwargs: None)
+
+
+@pytest.fixture(autouse=True)
+def fixed_results(tmp_path, monkeypatch):
+    shutil.copy(os.path.join(ROOT, "app.py"), tmp_path / "app.py")
+    (tmp_path / "results").mkdir()
+    for watchlist_id in (MASTER, "ai_trade_names"):
+        rows = [
+            {"ticker": ticker, "ui_group": LEADING_GROUPS[i] if i < len(LEADING_GROUPS) else "other"}
+            for i, ticker in enumerate(sorted(_tickers(watchlist_id)))
+        ]
+        doc = {"setups": {SETUP: {"results": rows, "errors": []}}}
+        (tmp_path / "results" / f"{watchlist_id}.json").write_text(json.dumps(doc))
+    monkeypatch.setitem(globals(), "APP", str(tmp_path / "app.py"))
+    monkeypatch.setitem(globals(), "RESULTS_DIR", str(tmp_path / "results"))
 
 
 @pytest.fixture
@@ -77,10 +96,7 @@ def html_text(at):
 
 
 def developing_ticker():
-    tickers = _group_tickers("developing") + _group_tickers("qualified")
-    if not tickers:
-        pytest.skip("no Qualified/Developing rows in the current results")
-    return tickers[0]
+    return _group_tickers("developing")[0]
 
 
 # ---- no token: the app is exactly as before --------------------------------------------
@@ -147,8 +163,6 @@ def test_unpin_from_the_tile_removes_the_pin_and_hides_the_empty_wall(store):
 
 def test_tiles_run_in_pin_order(store):
     tickers = (_group_tickers("developing") + _group_tickers("qualified"))[:3]
-    if len(tickers) < 3:
-        pytest.skip("fewer than 3 pinnable rows")
     pinned_order = [tickers[2], tickers[0], tickers[1]]
     seed(store, *[(t, "developing") for t in pinned_order])
     at = run_app()
@@ -160,7 +174,7 @@ def test_tiles_run_in_pin_order(store):
 
 
 def test_second_line_blank_when_status_unchanged_and_present_when_changed(store):
-    ticker = _group_tickers("developing")[0] if _group_tickers("developing") else developing_ticker()
+    ticker = developing_ticker()
     current = next(r["ui_group"] for r in _results() if r["ticker"] == ticker)
 
     seed(store, (ticker, current))
@@ -176,7 +190,7 @@ def test_second_line_blank_when_status_unchanged_and_present_when_changed(store)
 
 
 def test_tile_spells_out_the_current_status(store):
-    ticker = _group_tickers("developing")[0] if _group_tickers("developing") else developing_ticker()
+    ticker = developing_ticker()
     seed(store, (ticker, "developing"))
     html = html_text(run_app())
     assert 'class="sd-tile-status"' in html
@@ -264,10 +278,10 @@ def test_unexpected_exception_while_loading_is_shown_not_swallowed(store):
     assert any("Pins unavailable" in c.value and "KeyError" in c.value for c in at.caption)
 
 
-def test_status_line_reports_loaded_pins(store):
+def test_a_healthy_load_shows_no_pin_message(store):
     seed(store, (developing_ticker(), "developing"))
     at = run_app()
-    assert any(c.value.startswith("Pins: loaded (1 pinned") for c in at.caption)
+    assert not any(c.value.startswith("Pins") for c in at.caption)
 
 
 def test_failed_load_is_retried_after_the_window_and_recovers(store, monkeypatch):
@@ -289,7 +303,6 @@ def test_failed_load_is_retried_after_the_window_and_recovers(store, monkeypatch
     at.run()
     assert not at.exception
     assert len(pin_keys(at)) > 0
-    assert any(c.value.startswith("Pins: loaded") for c in at.caption)
     assert not any("Pins unavailable" in c.value for c in at.caption)
 
 
@@ -297,7 +310,7 @@ def test_interrupted_load_is_retried_on_the_next_rerun(store):
     # Streamlit interrupts a running script with StopException (a BaseException) when a new
     # rerun request arrives. If that lands mid-load, nothing may be left behind that blocks
     # the rerun from loading: before, the session was already marked "loaded" with no pins and
-    # no error, and the status line read "not loaded (no error recorded)" indefinitely.
+    # no error, so pins stayed off for the rest of the session.
     from streamlit.runtime.scriptrunner import StopException
 
     store.fail_reads = StopException()
@@ -313,4 +326,3 @@ def test_interrupted_load_is_retried_on_the_next_rerun(store):
     at.run()
     assert not at.exception
     assert len(pin_keys(at)) > 0
-    assert any(c.value.startswith("Pins: loaded") for c in at.caption)

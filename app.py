@@ -494,7 +494,7 @@ def ensure_pins_loaded() -> None:
     reruns the script, and a GitHub round-trip per rerun would be slow), and cleans up pins
     whose ticker is in no watchlist.
 
-    A failed load is NOT final: it records why (shown by render_pin_status) and the next rerun
+    A failed load is NOT final: it records why (shown by main()) and the next rerun
     at least PINS_RETRY_SECONDS later tries again, so one slow GitHub response or a transient
     error no longer switches pins off until the browser is reloaded. Any exception counts, not
     just StoreError.
@@ -532,19 +532,6 @@ def ensure_pins_loaded() -> None:
 def _record_pins_failure(reason: str) -> None:
     st.session_state[PINS_LOAD_ERROR_KEY] = reason
     st.session_state[PINS_RETRY_AT_KEY] = time.monotonic() + PINS_RETRY_SECONDS
-
-
-def render_pin_status() -> None:
-    """Always-visible one-line pin status under the refresh banner. Temporary diagnostic: it
-    exists so 'pins missing' always says why (loaded / not loaded and the reason). Remove this
-    function and its call in main() once the pins problem is understood."""
-    pins_doc = st.session_state.get(PINS_KEY)
-    if pins_doc is not None:
-        count = len(pins_doc.get("pins", []))
-        st.caption(f"Pins: loaded ({count} pinned across all watchlists)")
-    else:
-        reason = st.session_state.get(PINS_LOAD_ERROR_KEY) or "not loaded (no error recorded)"
-        st.caption(f"Pins unavailable: {reason}")
 
 
 def toggle_pin(setup_id: str, ticker: str, group: str) -> None:
@@ -1018,10 +1005,11 @@ def main() -> None:
     pending_tickers = compute_pending_tickers(watchlist_tickers, setups_doc)
     render_pending_banner(pending_tickers, len(watchlist_tickers))
 
-    render_pin_status()
     pins_doc = st.session_state.get(PINS_KEY)
     if pins_doc is not None:
         render_pinned_wall(pins_doc, setups_doc, watchlist_tickers)
+    elif st.session_state.get(PINS_LOAD_ERROR_KEY):
+        st.caption(f"Pins unavailable: {st.session_state[PINS_LOAD_ERROR_KEY]}")
 
     st.divider()
     for setup in list_setups():
