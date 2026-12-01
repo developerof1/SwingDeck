@@ -1,36 +1,7 @@
 {
   "night_key": "2026-12-01",
-  "remaining": [
-    "GLW",
-    "GNENF",
-    "GNRC",
-    "GOOG",
-    "GOOGL",
-    "GS",
-    "GTBIF",
-    "HAS",
-    "HASI",
-    "HII",
-    "HIMS",
-    "HNST",
-    "HOOD",
-    "HRB",
-    "HRL",
-    "HSY",
-    "IBM",
-    "INFY",
-    "INTC",
-    "INTU",
-    "IONQ",
-    "JACK",
-    "JBHT",
-    "JD",
-    "JNJ",
-    "KKR",
-    "KLAC",
-    "KLAR"
-  ],
+  "remaining": [],
   "total": 258,
   "rotation_cursor": 179,
-  "last_batch_at": "2026-12-01T19:02+00:00"
+  "last_batch_at": "2026-12-01T20:27+00:00"
 }
