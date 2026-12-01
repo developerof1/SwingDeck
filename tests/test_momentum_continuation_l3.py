@@ -62,6 +62,11 @@ class TestAnchor:
         if tier == "TURNING":
             assert anchor["gap_level"] == -10
 
+    @pytest.mark.xfail(
+        strict=True,
+        reason="Fixture 4 holds %K 'at 18 or above' and expects TURNED; under the amended exit (tuning note "
+        "2026-11-30) anything below 20.5 has given back more than half of the 18 -> 23 turn",
+    )
     def test_fixture_4_banked_memory(self):
         friday = _session(23, 18, week_end=True)
         week = [_quiet(22), _quiet(21), _quiet(20), _quiet(19), _quiet(18, week_end=True)]  # Mon..next Fri
@@ -78,9 +83,7 @@ class TestAnchor:
         assert _tier(wednesday) == ("TURNED", 0)
         assert _tier(wednesday, _quiet(22)) == ("NONE", None)
 
-    @pytest.mark.parametrize("k_now, tier", [(17.9, "NONE"), (18.0, "TURNED")])
-    def test_fixture_6_exit_on_a_fall(self, k_now, tier):
-        assert _l3_anchor([_session(23, 18, week_end=True), _quiet(k_now)])["tier"] == tier
+    # Fixture 6 is replaced by T5 (test_momentum_continuation_tune1.py).
 
     def test_fixture_7_exit_above_50(self):
         friday = _session(29, 30, d=36, d_prev=40, week_end=True)
@@ -94,6 +97,13 @@ class TestAnchor:
         assert (anchor["tier"], anchor["age"], anchor["banked"]) == ("TURNED", 0, False)
 
     # --- Not note fixtures: the same rules from other angles ---
+
+    def test_banked_memory_lasts_while_k_holds_the_exit_level(self):
+        sessions = [_session(23, 18, week_end=True)]  # exit level 20.5
+        for age, k in enumerate([22, 21, 21, 20.5], start=1):
+            sessions.append(_quiet(k))
+            assert _tier(*sessions) == ("TURNED", age)
+        assert _tier(*sessions, _quiet(21, week_end=True)) == ("NONE", None)  # age 5
 
     def test_turning_exits_when_the_gap_falls_below_the_one_stored_on_the_firing_session(self):
         friday = _session(29, 30, d=36, d_prev=40, week_end=True)  # gap_level -10
@@ -164,9 +174,9 @@ class TestStrongTurned:
 
 
 class TestRsiRegime:
-    @pytest.mark.parametrize("macd, floor", [(0.8, 40), (0.0, 50), (-0.1, 50)])
-    def test_fixture_10_floor_from_the_macd_line(self, macd, floor):
-        assert _l3_rsi_regime(macd, 45, 46, 41)["l3_rsi_floor"] == floor
+    # Fixture 10 is replaced by T9 (test_momentum_continuation_tune1.py). The floor now also
+    # needs the weekly close: at 60, a MACD line of 0.8 is 1.33% of it (floor 40).
+    WCLOSE = 60.0
 
     @pytest.mark.parametrize("macd, floor, held", [(0.8, 40, True), (-0.1, 50, False)])
     def test_fixture_11_rsi_held(self, macd, floor, held):
@@ -177,7 +187,7 @@ class TestRsiRegime:
         weekly = pd.DataFrame({"date": pd.date_range("2026-10-09", periods=6, freq="W-FRI")})
         low = gates._l3_pullback_rsi_min(daily, weekly, pd.Series([30.0, 35.0, 58.0, 47.0, 44.0, 52.0]))
         assert low == 44
-        out = _l3_rsi_regime(macd, low, 46, 41)
+        out = _l3_rsi_regime(macd, self.WCLOSE, low, 46, 41)
         assert (out["l3_rsi_floor"], out["l3_rsi_held"]) == (floor, held)
 
     @pytest.mark.parametrize(
@@ -187,14 +197,14 @@ class TestRsiRegime:
     )
     def test_fixture_12_rsi_higher_lows(self, weekly_rsi, valleys, higher_low):
         assert gates._l3_valleys(pd.Series(weekly_rsi)) == valleys
-        assert _l3_rsi_regime(0.8, 45, *valleys)["l3_rsi_hl"] is higher_low
+        assert _l3_rsi_regime(0.8, self.WCLOSE, 45, *valleys)["l3_rsi_hl"] is higher_low
 
     # Not note fixtures.
     def test_floor_is_inclusive_and_both_halves_are_required(self):
-        assert _l3_rsi_regime(0.8, 40.0, 46, 41)["l3_rsi_regime"] is True
-        assert _l3_rsi_regime(0.8, 39.9, 46, 41)["l3_rsi_regime"] is False
-        assert _l3_rsi_regime(0.8, 40.0, 41, 46)["l3_rsi_regime"] is False
-        assert _l3_rsi_regime(0.8, 40.0, 46, None)["l3_rsi_regime"] is False
+        assert _l3_rsi_regime(0.8, self.WCLOSE, 40.0, 46, 41)["l3_rsi_regime"] is True
+        assert _l3_rsi_regime(0.8, self.WCLOSE, 39.9, 46, 41)["l3_rsi_regime"] is False
+        assert _l3_rsi_regime(0.8, self.WCLOSE, 40.0, 41, 46)["l3_rsi_regime"] is False
+        assert _l3_rsi_regime(0.8, self.WCLOSE, 40.0, 46, None)["l3_rsi_regime"] is False
 
     def test_pullback_starts_at_the_most_recent_of_equal_high_closes(self):
         daily = pd.DataFrame({"date": pd.date_range("2026-10-05", periods=30, freq="B"), "close": 90.0})
@@ -216,7 +226,7 @@ class TestMonthly:
         [
             ((44, 50, 38, 50), (True, True)),  # a: up
             ((30, 40, 35, 40), (True, False)),  # b: down, gap widening
-            ((34, 40, 36, 45), (True, True)),  # c: down, gap narrowing
+            ((34, 40, 36, 45), (True, True)),  # c: K down, K-D rising (K gaining on D)
             ((None, None, None, None), (False, False)),  # d: not enough months
         ],
         ids=["a", "b", "c", "d"],
@@ -229,7 +239,7 @@ class TestMonthly:
         assert _l3_monthly(44, 50, 38, NAN) == (True, True)
         assert _l3_monthly(34, 40, 36, NAN) == (True, False)
 
-    def test_flat_is_neither_up_nor_narrowing(self):
+    def test_flat_is_neither_up_nor_a_rising_k_minus_d(self):
         assert _l3_monthly(40, 45, 40, 45) == (True, False)
 
 
@@ -367,6 +377,7 @@ class TestLogColumns:
     def test_config_has_exactly_the_notes_l3_values(self):
         expected = {
             "L3_K_CEIL": 50, "L3_VALID_SESSIONS": 5, "L3_RSI_FLOOR_UP": 40, "L3_RSI_FLOOR_OTHER": 50,
+            "L3_GIVEBACK": 0.5, "L3_MACD_FLOOR_PCT": 1.0,
             "L3_VALLEY_WEEKS": 26, "L3_PB_LOOKBACK": 30, "L3_W_TURNED": 2, "L3_W_TURNING": 1, "L3_W_STRONG": 1,
             "L3_W_RSI": 1, "L3_W_MONTHLY": 1, "L3_MIN_WEEKS": 54,
         }

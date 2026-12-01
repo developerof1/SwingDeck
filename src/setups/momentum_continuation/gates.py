@@ -6,6 +6,7 @@ reads to decide L1/L2/L3. Self-contained: only data_engine's shared math helpers
 reused, no column names or state leak in from the archived V1 engine.
 """
 
+import numpy as np
 import pandas as pd
 
 from src.data_engine import atr, macd_hist, macd_line, resample_ohlcv, rsi, stochastic
@@ -29,6 +30,11 @@ L1_R1_MONTHS = 4
 L1_R1_BELOW_WEEKS = 2
 L1_R1_EMA_WEEKS = 21
 L1_R1_MONTHLY_STOCH = (14, 3, 3)
+# L1-R5 sideways cut (Round 2 tuning, change note 2026-11-30). Provisional. L1 fails when
+# the weekly close crossed the weekly EMA50, either way, L1_SIDE_CROSSES or more times
+# within the last L1_SIDE_WEEKS completed weeks.
+L1_SIDE_WEEKS = 13
+L1_SIDE_CROSSES = 4
 
 # Indicator settings (Part A §3). The monthly stoch uses L1_R1_MONTHLY_STOCH above.
 WEEKLY_STOCH = (14, 3, 3)
@@ -63,11 +69,15 @@ L2_MIN_SESSIONS = 260
 # L3_VALID_SESSIONS sessions (today included).
 L3_K_CEIL = 50
 L3_VALID_SESSIONS = 5
+# L3-R1 TURNED exit: the share of the turn leg (from the bar before's %K up to %K on the
+# firing session) that weekly %K may give back. A TURNED anchor ends once more is gone.
+L3_GIVEBACK = 0.5
 # L3-R3 RSI regime: weekly RSI held at or above a floor since the pullback's reference
-# high (searched over L3_PB_LOOKBACK sessions). The lower floor applies while the weekly
-# MACD line is above zero.
+# high (searched over L3_PB_LOOKBACK sessions). The lower floor applies only while the
+# weekly MACD line is more than L3_MACD_FLOOR_PCT percent of the weekly close.
 L3_RSI_FLOOR_UP = 40
 L3_RSI_FLOOR_OTHER = 50
+L3_MACD_FLOOR_PCT = 1.0
 L3_PB_LOOKBACK = 30
 # L3-R2 / L3-R3 valleys are searched in the last L3_VALLEY_WEEKS weekly bars.
 L3_VALLEY_WEEKS = 26
@@ -159,6 +169,16 @@ def _l3_monthly_prev_columns(df: pd.DataFrame, weekly: pd.DataFrame) -> dict:
     return {"mo_K_prev": k.iloc[-2], "mo_D_prev": d.iloc[-2]}
 
 
+def _l1_cross_count(diff: pd.Series) -> int:
+    """L1-R5: how often the side of the EMA changed between neighbouring bars among the last
+    L1_SIDE_WEEKS of `diff` (weekly close minus that week's own EMA50, completed weeks,
+    oldest first). An exact touch (0) keeps the previous week's side, so it is never a
+    cross; weeks before the first non-zero diff have no side and count for nothing."""
+    side = np.sign(diff).replace(0, np.nan).ffill().iloc[-L1_SIDE_WEEKS:]
+    before = side.shift(1)
+    return int(((side != before) & side.notna() & before.notna()).sum())
+
+
 def _l1_columns(df: pd.DataFrame, weekly: pd.DataFrame) -> dict:
     completed = _completed_weekly(df, weekly)
     n = len(completed)
@@ -166,6 +186,7 @@ def _l1_columns(df: pd.DataFrame, weekly: pd.DataFrame) -> dict:
         return {
             "l1_ema50": None, "l1_ema50_4w_ago": None, "l1_completed_weeks": n,
             "l1_wclose": None, "wk_ema21": None, "wk_ema21_prior": None, "l1_below21_2w": False,
+            "l1_cross13": None,
             "mo_K": None, "mo_D": None, "mo_Kmax4": None, "mo_Dmax4": None,
         }
     # EMA, not SMA: SMA50's week-over-week increment stays positive long after a sharp
@@ -188,6 +209,7 @@ def _l1_columns(df: pd.DataFrame, weekly: pd.DataFrame) -> dict:
         "wk_ema21": ema_r2.iloc[-1],
         "wk_ema21_prior": ema_r2.iloc[-1 - L1_R2_RISE_WEEKS],
         "l1_below21_2w": below,
+        "l1_cross13": _l1_cross_count(wclose - ema50),
         **_monthly_stoch_columns(df, completed),
     }
 
@@ -247,7 +269,7 @@ def _l3_pullback_rsi_min(df: pd.DataFrame, weekly: pd.DataFrame, weekly_rsi: pd.
 def _l3_weekly_columns(df: pd.DataFrame, weekly: pd.DataFrame) -> dict:
     """Today's weekly readings (same value on every row): the current (possibly
     in-progress) bar vs. the one before it - weekly.iloc[-1]/[-2], whether or not today is
-    a Friday - plus L3-R3's MACD line, pullback RSI minimum and RSI valleys.
+    a Friday - plus L3-R3's MACD line and weekly close, pullback RSI minimum and RSI valleys.
 
     weekly_hist_t1..t{MACD_STEADY_WEEKS} are the MACD_HIST_STEADY_DECLINE badge's trailing
     completed-bar window (t1 = last completed bar, t2 the one before that, ...) - kept as
@@ -261,7 +283,7 @@ def _l3_weekly_columns(df: pd.DataFrame, weekly: pd.DataFrame) -> dict:
             "weekly_k_now": None, "weekly_k_prev": None,
             "weekly_rsi_now": None, "weekly_rsi_prev": None,
             "weekly_hist_now": None, **hist_cols,
-            "wk_macd": None, "wk_rsi_pb_min": None,
+            "wk_macd": None, "wk_close": None, "wk_rsi_pb_min": None,
             "wk_rsivalley_now": None, "wk_rsivalley_prev": None,
         }
     k, _d = stochastic(weekly, *WEEKLY_STOCH)
@@ -276,6 +298,7 @@ def _l3_weekly_columns(df: pd.DataFrame, weekly: pd.DataFrame) -> dict:
         "weekly_rsi_now": weekly_rsi.iloc[-1], "weekly_rsi_prev": weekly_rsi.iloc[-2],
         "weekly_hist_now": weekly_hist.iloc[-1], **hist_cols,
         "wk_macd": macd_line(weekly["close"], fast, slow).iloc[-1],
+        "wk_close": weekly["close"].iloc[-1],
         "wk_rsi_pb_min": _l3_pullback_rsi_min(df, weekly, weekly_rsi),
         "wk_rsivalley_now": valley_now, "wk_rsivalley_prev": valley_prev,
     }

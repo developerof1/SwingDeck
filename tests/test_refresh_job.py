@@ -497,6 +497,8 @@ def test_nightly_job_runs_end_to_end_with_the_real_engine(tmp_path, monkeypatch)
         row, log = rows[ticker], rows[ticker]["diagnostics"]
         assert row["status"] in {"QUALIFIED", "DEVELOPING", "MONITORED"}
         assert set(L2_LOG_COLUMNS) | set(L3_LOG_COLUMNS) <= set(log)
+        # Tuning fixture 12(b): the new columns are written (rule_version was not built).
+        assert {"l1_cross13", "l1_r5_cut", "l3_exit_level", "wk_macd_pct"} <= set(log)
         # Fixture 16(b): retired columns are null on every new row.
         assert all(row[k] is None for k in ("label", "armed", "l2_state_old", "l2_age_old", "l3_score_old",
                                             "l3_score_now", "stoch_flattening"))
@@ -505,6 +507,11 @@ def test_nightly_job_runs_end_to_end_with_the_real_engine(tmp_path, monkeypatch)
         assert log.get("l2_signal") is None and row.get("score") is None
 
     assert rows["LONG1"]["l1_state"] != "NOT_EVALUABLE" and rows["LONG1"]["diagnostics"]["l2_state"] != "NOT_EVALUABLE"
+    for ticker in ("LONG1", "LONG2"):  # computed from real price columns, not left blank
+        assert isinstance(rows[ticker]["diagnostics"]["l1_cross13"], int)
+    evaluated = [row["diagnostics"] for t, row in rows.items() if t in FIXTURE_SESSIONS]
+    for log in evaluated:
+        assert (log["wk_macd_pct"] is not None) is log["l3_eval"]
     assert rows["MID"]["diagnostics"]["l2_state"] != "NOT_EVALUABLE"
     assert rows["YOUNG"]["diagnostics"]["l2_state"] == "NOT_EVALUABLE"
     for ticker in ("YOUNG", "NEW"):

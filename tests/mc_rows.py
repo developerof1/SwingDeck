@@ -24,6 +24,7 @@ BASELINE_ROW = {
     "wk_ema21": 108.0,
     "wk_ema21_prior": 109.0,  # EMA21 falling -> R2 route off, slope test is the only pass
     "l1_below21_2w": False,
+    "l1_cross13": 0,
     "mo_K": 60.0,
     "mo_D": 55.0,
     "mo_Kmax4": 70.0,
@@ -48,6 +49,7 @@ BASELINE_ROW = {
     "wk_s_week_end": False,
     # L3 RSI regime and monthly (mo_K/mo_D above)
     "wk_macd": 0.8,
+    "wk_close": 60.0,  # the MACD line is 1.33% of it: RSI floor 40
     "wk_rsi_pb_min": 45.0,
     "wk_rsivalley_now": 46.0,
     "wk_rsivalley_prev": 41.0,

@@ -15,7 +15,9 @@ History: Round 1 (2026-11-18) added L1-R1/R2; Round 2 moved L1-R1 to the monthly
 (2026-11-23), then built the new L2 (2026-11-24, logged only at first) and the new L3
 (2026-11-30, docs/Momentum_Continuation_V2_ChangeNote_Round2_L3_2026-11-30.md), which made
 both live and retired the earlier daily signal, weekly point score and live-trigger rule.
-Their log columns are still written, as null.
+Their log columns are still written, as null. The first Round 2 tuning (2026-11-30,
+docs/Momentum_Continuation_V2_ChangeNote_Round2_Tune_2026-11-30.md) added the L1-R5
+sideways cut, the TURNED exit by giveback and the margin on the L3-R3 RSI floor.
 """
 
 from dataclasses import dataclass, field
@@ -25,9 +27,12 @@ import pandas as pd
 from src.setups.momentum_continuation.gates import (
     L1_MIN_WEEKS,
     L1_R1_OVERBOUGHT,
+    L1_SIDE_CROSSES,
     L2_CONFIRM_SESSIONS,
     L2_MIN_SESSIONS,
+    L3_GIVEBACK,
     L3_K_CEIL,
+    L3_MACD_FLOOR_PCT,
     L3_MIN_WEEKS,
     L3_RSI_FLOOR_OTHER,
     L3_RSI_FLOOR_UP,
@@ -63,8 +68,9 @@ L3_TURNED = "TURNED"
 L3_TURNING = "TURNING"
 L3_NONE = "NONE"
 L3_LOG_COLUMNS = (
-    "l3_eval", "l3_tier", "l3_tier_age", "l3_banked", "l3_provisional", "l3_turn_level", "l3_gap_level",
-    "l3_strong", "l3_kvalley_now", "l3_kvalley_prev", "wk_macd", "l3_rsi_floor", "l3_rsi_pb_min", "l3_rsi_held",
+    "l3_eval", "l3_tier", "l3_tier_age", "l3_banked", "l3_provisional", "l3_turn_level", "l3_exit_level",
+    "l3_gap_level", "l3_strong", "l3_kvalley_now", "l3_kvalley_prev", "wk_macd", "wk_macd_pct", "l3_rsi_floor",
+    "l3_rsi_pb_min", "l3_rsi_held",
     "l3_rsivalley_now", "l3_rsivalley_prev", "l3_rsi_hl", "l3_rsi_regime", "mo_K_prev", "mo_D_prev",
     "mo_computable", "l3_mo_ok", "l3_score", "d_K", "d_D", "d_K_prev", "d_D_prev", "d_cross_up",
 )
@@ -107,9 +113,9 @@ def _py(value):
 
 def _l1_eval(latest) -> tuple[str, dict]:
     """(L1 state, the separately-logged pieces: l1_slope_pass, l1_r2_pass, l1_mroll,
-    l1_mroll_k, l1_below21_2w, l1_r1_cut).
+    l1_mroll_k, l1_below21_2w, l1_r1_cut, l1_cross13, l1_r5_cut).
 
-    L1 = PASS if (slope_pass or r2_pass) and not r1_cut, else FAIL:
+    L1 = PASS if (slope_pass or r2_pass) and not r1_cut and not sideways, else FAIL:
       slope_pass (original test, zero tolerance): EMA50 higher than L1_LOOKBACK_WEEKS ago.
       r2_pass (L1-R2): weekly close above both EMA50 and EMA21, EMA21 rising over
         L1_R2_RISE_WEEKS.
@@ -119,10 +125,14 @@ def _l1_eval(latest) -> tuple[str, dict]:
         weeks. Releases on its own as soon as either half stops being true. A missing
         monthly stoch (short history) means no cut, never an error.
       l1_mroll_k: what l1_mroll would have been under the Round 1 K-based test. Logged for
-        comparison only - never feeds r1_cut or the L1 result."""
+        comparison only - never feeds r1_cut or the L1 result.
+      sideways (L1-R5): the weekly close crossed EMA50 L1_SIDE_CROSSES or more times in the
+        last L1_SIDE_WEEKS completed weeks (l1_cross13). l1_r5_cut is true only when that
+        takes away a pass one of the two routes had given."""
     pieces = {
         "l1_slope_pass": False, "l1_r2_pass": False, "l1_mroll": False, "l1_mroll_k": False,
         "l1_below21_2w": bool(latest.get("l1_below21_2w") or False), "l1_r1_cut": False,
+        "l1_cross13": None, "l1_r5_cut": False,
     }
     completed_weeks = latest.get("l1_completed_weeks")
     if completed_weeks is None or completed_weeks < L1_MIN_WEEKS:
@@ -145,7 +155,13 @@ def _l1_eval(latest) -> tuple[str, dict]:
         pieces["l1_mroll_k"] = bool(mo_k < mo_d and mo_kmax >= L1_R1_OVERBOUGHT)
     pieces["l1_r1_cut"] = pieces["l1_mroll"] and pieces["l1_below21_2w"]
 
-    passed = (pieces["l1_slope_pass"] or pieces["l1_r2_pass"]) and not pieces["l1_r1_cut"]
+    route_pass = pieces["l1_slope_pass"] or pieces["l1_r2_pass"]
+    cross13 = latest.get("l1_cross13")
+    if _finite(cross13):
+        pieces["l1_cross13"] = int(cross13)
+        pieces["l1_r5_cut"] = bool(route_pass and cross13 >= L1_SIDE_CROSSES)
+
+    passed = route_pass and not pieces["l1_r1_cut"] and not pieces["l1_r5_cut"]
     return (L1_PASS if passed else L1_FAIL), pieces
 
 
@@ -204,8 +220,8 @@ def _l2_eval(df: pd.DataFrame) -> dict:
 
 def _l3_tier_at(k: float, k_prev: float, d: float, d_prev: float) -> str:
     """L3-R1 on one session's weekly readings. TURNED: %K up from at or below L3_K_CEIL.
-    TURNING: %K not up, but the K-D gap above the previous bar's. A missing reading compares
-    False, so it can never produce a tier."""
+    TURNING: %K not up, but K−D rising (K gaining on D) against the previous bar. A missing
+    reading compares False, so it can never produce a tier."""
     low_enough = k_prev <= L3_K_CEIL
     if k > k_prev and low_enough:
         return L3_TURNED
@@ -219,11 +235,14 @@ def _l3_anchor(sessions: list[dict]) -> dict:
     {"k", "k_prev", "d", "d_prev", "week_end"} as the weekly series stood at that close.
 
     A session can supply the anchor if it is today or ended its week (a banked turn), and
-    it holds as long as today's %K is at or below L3_K_CEIL and has not fallen back below
-    the level it turned from (TURNED), or today's K-D gap is not below the gap stored on
-    that session (TURNING). TURNED beats TURNING; within a tier the youngest wins. Returns
-    {"tier", "age", "banked", "turn_level", "gap_level", "position"}, position being the
-    chosen session's index in `sessions`; all but tier are None when there is no anchor."""
+    it holds as long as today's %K is at or below L3_K_CEIL and has not fallen below that
+    session's exit level (TURNED: %K may give back L3_GIVEBACK of the turn leg), or today's
+    K-D gap is not below the gap stored on that session (TURNING). Nothing latches: a turn
+    that dropped out counts again if today's %K is back at its level inside the window.
+    TURNED beats TURNING; within a tier the youngest wins. Returns {"tier", "age",
+    "banked", "turn_level", "exit_level", "gap_level", "position"}, position being the
+    chosen session's index in `sessions`; exit_level is None for TURNING, and all but tier
+    are None when there is no anchor."""
     window = sessions[-L3_VALID_SESSIONS:]
     k_now, d_now = window[-1]["k"], window[-1]["d"]
     valid: dict[str, dict] = {}
@@ -235,14 +254,23 @@ def _l3_anchor(sessions: list[dict]) -> dict:
             continue
         turn_level = session["k_prev"]
         gap_level = session["k_prev"] - session["d_prev"]
-        holds = k_now >= turn_level if tier == L3_TURNED else (k_now - d_now) >= gap_level
+        exit_level = None
+        if tier == L3_TURNED:
+            # Fixed on the firing session, like the turn and gap levels.
+            exit_level = session["k"] - L3_GIVEBACK * (session["k"] - turn_level)
+            holds = k_now >= exit_level
+        else:
+            holds = (k_now - d_now) >= gap_level
         if holds:
             valid[tier] = {
                 "tier": tier, "age": age, "banked": bool(session["week_end"]),
-                "turn_level": turn_level, "gap_level": gap_level,
+                "turn_level": turn_level, "exit_level": exit_level, "gap_level": gap_level,
                 "position": len(sessions) - 1 - age,
             }
-    none = {"tier": L3_NONE, "age": None, "banked": None, "turn_level": None, "gap_level": None, "position": None}
+    none = {
+        "tier": L3_NONE, "age": None, "banked": None, "turn_level": None, "exit_level": None,
+        "gap_level": None, "position": None,
+    }
     return valid.get(L3_TURNED) or valid.get(L3_TURNING) or none
 
 
@@ -252,14 +280,18 @@ def _l3_strong(tier: str, valley_now, valley_prev) -> bool:
     return bool(tier == L3_TURNED and _finite(valley_now) and _finite(valley_prev) and valley_now > valley_prev)
 
 
-def _l3_rsi_regime(macd_line, rsi_pb_min, valley_now, valley_prev) -> dict:
+def _l3_rsi_regime(macd_line, wk_close, rsi_pb_min, valley_now, valley_prev) -> dict:
     """L3-R3, as its log columns: weekly RSI held at or above its floor through the
     pullback AND its latest valley is higher than the one before. The floor is the lower
-    one only while the weekly MACD line is above zero."""
-    floor = L3_RSI_FLOOR_UP if _finite(macd_line) and macd_line > 0 else L3_RSI_FLOOR_OTHER
+    one only while the weekly MACD line is more than L3_MACD_FLOOR_PCT percent of
+    wk_close, the in-progress weekly bar's close."""
+    # Multiply before dividing, so a line exactly on the margin comes out exactly on it.
+    macd_pct = 100 * macd_line / wk_close if _finite(macd_line) and _finite(wk_close) and wk_close > 0 else None
+    floor = L3_RSI_FLOOR_UP if macd_pct is not None and macd_pct > L3_MACD_FLOOR_PCT else L3_RSI_FLOOR_OTHER
     held = bool(_finite(rsi_pb_min) and rsi_pb_min >= floor)
     higher_low = bool(_finite(valley_now) and _finite(valley_prev) and valley_now > valley_prev)
     return {
+        "wk_macd_pct": _py(macd_pct),
         "l3_rsi_floor": floor, "l3_rsi_held": held, "l3_rsi_hl": higher_low,
         "l3_rsi_regime": held and higher_low,
     }
@@ -312,7 +344,7 @@ def _l3_eval(df: pd.DataFrame, evaluable: bool) -> dict:
     strong = _l3_strong(tier, kvalley_now, kvalley_prev)
 
     regime = _l3_rsi_regime(
-        latest.get("wk_macd"), latest.get("wk_rsi_pb_min"),
+        latest.get("wk_macd"), latest.get("wk_close"), latest.get("wk_rsi_pb_min"),
         latest.get("wk_rsivalley_now"), latest.get("wk_rsivalley_prev"),
     )
     mo_computable, mo_ok = _l3_monthly(
@@ -330,6 +362,7 @@ def _l3_eval(df: pd.DataFrame, evaluable: bool) -> dict:
         # A live tick on a day that doesn't end its week: it may be gone by Friday.
         l3_provisional=bool(tier != L3_NONE and not sessions[-1]["week_end"] and anchor["age"] == 0),
         l3_turn_level=_py(anchor["turn_level"]),
+        l3_exit_level=_py(anchor["exit_level"]),
         l3_gap_level=_py(anchor["gap_level"]),
         l3_strong=strong,
         l3_kvalley_now=_py(kvalley_now),
@@ -415,6 +448,8 @@ def evaluate_stock(ticker: str, df: pd.DataFrame) -> EvalResult:
         flags.append("L1_FAILED")
         if l1_pieces["l1_r1_cut"]:
             flags.append("L1_BREAKDOWN")
+        if l1_pieces["l1_r5_cut"]:
+            flags.append("L1_SIDEWAYS")
     elif l1_state == L1_NOT_EVALUABLE:
         flags.append("NOT_EVALUABLE")
 

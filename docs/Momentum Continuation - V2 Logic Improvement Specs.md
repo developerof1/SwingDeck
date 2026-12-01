@@ -13,7 +13,7 @@ Streamlit/Python app. Targets `src/rules_engine.py` / `src/data_engine.py` per
 
 Naming: **L1 Trend gate**, **L2 Pullback confirmation**, **L3 Turn strength**.
 
-**Current as of 2026-11-30 (Round 2 complete, logic and dashboard): Part A is the live engine and Part C the live row
+**Current as of 2026-11-30 (Round 2 complete plus tuning part 1): Part A is the live engine and Part C the live row
 copy.** Part B (the L2/L3 architecture) describes the retired daily signal and weekly score and is kept as history.
 
 ---
@@ -30,6 +30,7 @@ MC = dict(
     L1_EMA_WEEKS=50, L1_LOOKBACK_WEEKS=4, L1_MIN_WEEKS=54,
     L1_R2_EMA_WEEKS=21, L1_R2_RISE_WEEKS=2,
     L1_R1_OVERBOUGHT=80, L1_R1_MONTHS=4, L1_R1_BELOW_WEEKS=2, L1_R1_EMA_WEEKS=21, L1_R1_MONTHLY_STOCH=(14, 3, 3),
+    L1_SIDE_WEEKS=13, L1_SIDE_CROSSES=4,                                     # L1-R5
     # indicator settings (monthly stoch: L1_R1_MONTHLY_STOCH)
     WEEKLY_STOCH=(14, 3, 3), WEEKLY_RSI_N=14, WEEKLY_MACD=(12, 26, 9), DAILY_STOCH=(14, 3, 3),
     # L2
@@ -40,7 +41,8 @@ MC = dict(
     L2_MIN_SESSIONS=260,
     # L3
     L3_K_CEIL=50, L3_VALID_SESSIONS=5,
-    L3_RSI_FLOOR_UP=40, L3_RSI_FLOOR_OTHER=50,
+    L3_GIVEBACK=0.5,                                                         # share of the turn leg %K may give back
+    L3_RSI_FLOOR_UP=40, L3_RSI_FLOOR_OTHER=50, L3_MACD_FLOOR_PCT=1.0,
     L3_VALLEY_WEEKS=26,
     L3_PB_LOOKBACK=30,
     L3_W_TURNED=2, L3_W_TURNING=1, L3_W_STRONG=1, L3_W_RSI=1, L3_W_MONTHLY=1,
@@ -63,6 +65,9 @@ MC = dict(
 - 2026-11-30, Round 2 UI (`Momentum_Continuation_V2_ChangeNote_Round2_UI_2026-11-30.md`): Part C replaced by the
   Trend / Pullback / Strength row line, both row badges removed, one-shot full reset (`scripts/full_reset.py`). No logic,
   config or log change.
+- 2026-11-30, Round 2 tuning part 1 (`Momentum_Continuation_V2_ChangeNote_Round2_Tune_2026-11-30.md`): L1-R5 sideways
+  cut (new), TURNED exit by giveback (L3-R1), margin on the RSI floor (L3-R3), and "K−D narrowing" reworded to "K−D
+  rising". No queue or status reset: rows pick the rules up as the nightly queue reaches them.
 - `rule_version`, asked for by the Round 2 notes, has not been built (Satwik's decision each time).
 
 ## 2. Data preparation
@@ -118,6 +123,22 @@ Known limits (do not "fix" without asking): evidence is five hand-picked names, 
 this round (log and review). **Parked, not built:** L1-R3 (higher-timeframe pass route, from BJ, untested)
 and L1-R4 (weekly close below EMA21 and EMA50 guard, from AFRM, superseded by L2-R1 + S-R1).
 
+**L1-R5 sideways cut (2026-11-30)** sits next to the R1 cut and takes a pass away from either route:
+```
+ema50      = EMA(wclose, 50)                       # the full completed weekly series, one value per week
+diff[i]    = wclose[i] - ema50[i]                   # each week against its own EMA50
+side[i]    = sign(diff[i]);  side[i-1] if diff[i] == 0                      # an exact touch is not a cross
+cross13    = changes of side between neighbours within the last L1_SIDE_WEEKS completed bars (13 bars, 12 pairs)
+sideways   = cross13 >= L1_SIDE_CROSSES
+l1_r5_cut  = (slope_pass or r2_pass) and sideways
+L1 = PASS if (slope_pass or r2_pass) and not r1_cut and not sideways else FAIL      # NOT_EVALUABLE decided first
+```
+Logged: `l1_cross13` (null when not evaluable), `l1_r5_cut`; flag `L1_SIDEWAYS` when `l1_r5_cut` (it can sit beside
+`L1_BREAKDOWN`). The row still reads `Trend ✕`. Weeks before the first non-zero `diff` have no side and count for no
+cross (build decision). Count in `gates._l1_cross_count`, decision in `rules_engine._l1_eval`.
+Known limits (do not "fix" without asking): no minimum EMA50 slope floor and no other L1 check beside L1-R5; both were
+considered and left out.
+
 ## 5. L2: pullback confirmation (every ticker, every EOD, independent of L1)
 Two questions: has price dipped meaningfully, and is the dip sitting on a support zone that has not broken. The daily
 stoch cross, sloping trendlines and moving-average support are deliberately absent.
@@ -158,11 +179,12 @@ Otherwise `l3_eval = False` and every other L3 output is null. The weekly series
 ```
 tier_at(s):   # the weekly series as it stood at the close of session s
     turned  = Kn > Kp and Kp <= L3_K_CEIL
-    turning = (Kn - Dn) > (Kp - Dp) and Kn <= Kp and Kp <= L3_K_CEIL
+    turning = (Kn - Dn) > (Kp - Dp) and Kn <= Kp and Kp <= L3_K_CEIL          # K−D rising (K gaining on D), K not up
     turn_level = Kp;  gap_level = Kp - Dp
+    exit_level = Kn - L3_GIVEBACK * (Kn - Kp)                                 # TURNED only; 0.5 = midpoint of the turn leg
 candidates: s = t - a, a in 0..L3_VALID_SESSIONS-1, with a == 0 (live) or s the last session of its week (banked)
 valid today when K_now(t) <= L3_K_CEIL and
-    TURNED:  K_now(t) >= turn_level_s
+    TURNED:  K_now(t) >= exit_level_s                                         # equal is still valid
     TURNING: K_now(t) - D_now(t) >= gap_level_s
 l3_tier = TURNED if any valid TURNED, else TURNING if any valid TURNING, else NONE
 l3_tier_age = smallest age of the chosen tier;  l3_banked = that session ended its week
@@ -171,6 +193,12 @@ l3_provisional = tier != NONE and today doesn't end the week and age == 0
 Whether a past session ended its week is read from the data, so holiday-shortened weeks count. Today ends its week only
 if it is a Friday (build decision): on a Thursday before a holiday Friday that night logs banked False / provisional True.
 
+**TURNED exit by giveback (2026-11-30)** replaced `K_now >= turn_level`. `exit_level` is fixed on the firing session, like
+`turn_level` and `gap_level`. There is **no latch**: every night re-checks the same window, so a turn that dropped out is
+valid again if %K climbs back to its exit level, and keeps its age. A turn that fired today is never cut by its own
+level. `L3_GIVEBACK` is the share that may be given back (agreed with Satwik; the change note writes the formula from
+`Kp`, which is the same only at 0.5). `l3_exit_level` is null unless the tier is TURNED. Do not build a latch.
+
 **L3-R2 StrongTurned (bonus).** Valley, searched in the last `L3_VALLEY_WEEKS` bars taken on their own: bar i is a valley
 when `x[i] < x[i-1]` and `x[i] <= x[i+1]`; so neither the oldest of those bars nor the in-progress bar is ever one.
 `l3_strong = tier TURNED and both latest %K valleys exist (as of the anchor's session) and latest > previous`.
@@ -178,17 +206,19 @@ when `x[i] < x[i-1]` and `x[i] <= x[i+1]`; so neither the oldest of those bars n
 **L3-R3 RSI regime.**
 ```
 macd_line  = EMA12(wclose) - EMA26(wclose)
-rsi_floor  = L3_RSI_FLOOR_UP if macd_line > 0 else L3_RSI_FLOOR_OTHER
+macd_pct   = 100 * macd_line / wclose[-1]                       # the in-progress weekly bar's close; this order
+rsi_floor  = L3_RSI_FLOOR_UP if macd_pct > L3_MACD_FLOOR_PCT else L3_RSI_FLOOR_OTHER          # exactly 1.0 uses 50
 u*         = most recent session in the last L3_PB_LOOKBACK with the highest daily close of that window
 rsi_pb_min = min weekly RSI14 from the weekly bar containing u* through the in-progress bar
 l3_rsi_regime = rsi_pb_min >= rsi_floor and latest weekly RSI valley > previous (False if either is missing)
 ```
-No RSI cap and no "RSI rising" test.
+No RSI cap and no "RSI rising" test. A missing MACD line or weekly close means floor 50.
 
 **L3-R4 monthly confirmation.** Completed months only, the same series as L1-R1.
 `mo_ok = computable and (mo_K[-1] > mo_K[-2] or (mo_K[-1]-mo_D[-1]) > (mo_K[-2]-mo_D[-2]))`. Computable means the latest
 completed month has K and D (18 months); at exactly 18 months there is no previous D, so only the "K up" test can pass.
-The level is not tested.
+The level is not tested. The second half reads as **K−D rising (K gaining on D)**: it shrinks the gap when K is under D
+and widens it when K is above. No tolerance on this check and no change to `Mo ↗` (tested 2026-11-30, left as is).
 
 **L3-R5 score.** `base` = 2 TURNED, 1 TURNING, else no score; `l3_score = base + strong + rsi_regime + mo_ok` (1..5).
 Logged for every evaluable ticker with an anchor; it ranks and logs, it does not set status.
@@ -203,7 +233,8 @@ elif tier == TURNED  and l3_rsi_regime and mo_ok:       Qualified
 elif tier == TURNING and l3_rsi_regime and mo_ok:       Developing
 else:                                                   Monitored
 label = null
-flags: L1_FAILED, L1_BREAKDOWN (L1 FAIL with l1_r1_cut), NOT_EVALUABLE (L1 not evaluable). No others.
+flags: L1_FAILED, L1_BREAKDOWN (L1 FAIL with l1_r1_cut), L1_SIDEWAYS (L1 FAIL with l1_r5_cut),
+       NOT_EVALUABLE (L1 not evaluable). No others.
 ```
 Both confirmations are required; there is no either/or and no minimum-score shortcut. Status is recomputed every EOD, so
 a name drops to Monitored when the L2 touch or pullback memory lapses, even if the anchor is still valid.
@@ -223,15 +254,15 @@ Columns written:
 - Row: `status, label` (always null), `evaluated_session, l1_state, flags, macd_turning`, `l3_detail.{k_now, k_prev,
   rsi_now, rsi_prev}` (weekly readings, L1-pass rows).
 - `diagnostics`, general and L1: `close, atr_14, l1_slope_pass, l1_r2_pass, l1_mroll, l1_mroll_k, l1_below21_2w,
-  l1_r1_cut, wk_ema21, mo_K, mo_D, mo_Kmax4, mo_Dmax4`.
+  l1_r1_cut, l1_cross13, l1_r5_cut, wk_ema21, mo_K, mo_D, mo_Kmax4, mo_Dmax4`.
 - `diagnostics`, L2: `l2_state, l2_confirmed, l2_age, pb_ref_high, pb_dip, pb_active, pb_depth_atr, sup_n_valid_zones,
   sup_at_support, sup_zone_bottom, sup_zone_top, sup_zone_touches, sup_cancel_level, sup_broken`.
   `pb_depth_atr` = `(ref_high - Close) / ATR14`; the `sup_zone_*` and `sup_cancel_level` columns describe the latest
   counting touch.
-- `diagnostics`, L3: `l3_eval, l3_tier, l3_tier_age, l3_banked, l3_provisional, l3_turn_level, l3_gap_level, l3_strong,
-  l3_kvalley_now, l3_kvalley_prev, wk_macd, l3_rsi_floor, l3_rsi_pb_min, l3_rsi_held, l3_rsivalley_now,
-  l3_rsivalley_prev, l3_rsi_hl, l3_rsi_regime, mo_K_prev, mo_D_prev, mo_computable, l3_mo_ok, l3_score, d_K, d_D,
-  d_K_prev, d_D_prev, d_cross_up`.
+- `diagnostics`, L3: `l3_eval, l3_tier, l3_tier_age, l3_banked, l3_provisional, l3_turn_level, l3_exit_level,
+  l3_gap_level, l3_strong, l3_kvalley_now, l3_kvalley_prev, wk_macd, wk_macd_pct, l3_rsi_floor, l3_rsi_pb_min,
+  l3_rsi_held, l3_rsivalley_now, l3_rsivalley_prev, l3_rsi_hl, l3_rsi_regime, mo_K_prev, mo_D_prev, mo_computable,
+  l3_mo_ok, l3_score, d_K, d_D, d_K_prev, d_D_prev, d_cross_up`.
 
 Retired columns, kept and written as null on new rows: row `armed, l2_state_old, l2_age_old, l3_score_old,
 l3_score_now, stoch_flattening`, `l3_detail.{stoch_pts, rsi_pts}`; `diagnostics` `l2_knife_guard, stoch_pt_now,
@@ -331,6 +362,32 @@ fed straight into the functions. Re-run 2026-11-30 after the rename.
 | 16b | Run completes; retired columns null; `rule_version` | run and nulls pass; **`rule_version` not met** (not built) |
 | 16c | Existing dashboard loads | pass |
 
+**Round 2 tuning part 1 (2026-11-30).** T1 to T12 in `tests/test_momentum_continuation_tune1.py` (T12 also in
+`tests/test_refresh_job.py` and `tests/test_app_dashboard.py`); the L3 fixtures above re-run.
+
+| # | Check | Result |
+|---|---|---|
+| L3 1-3, 5, 7-9, 11-15 | Re-run on the amended engine (11 and 12 pass the new weekly-close argument) | pass |
+| L3 4 | Banked memory | **fails**: it holds %K "at 18 or above"; from 18 up to 20.5 is now NONE (the new exit). Holds from 20.5 to 50. Fixture unchanged, kept as a strict expected failure |
+| L3 6, 10 | | replaced by T5, T9 |
+| L3 16a | Log table keeps earlier values | **not met**: no log table (§9) |
+| L3 16b | Run completes; retired columns null; `rule_version` | run and nulls pass; **`rule_version` not met** |
+| L3 16c | Dashboard loads | pass |
+| T1 | Crossing count below the limit (a, b) | pass |
+| T2 | At the limit | pass |
+| T3 | Window edge | pass |
+| T4 | Exact touch, second route, no route (a-c) | pass |
+| T5 | TURNED giveback exit (a-d) | pass |
+| T6 | No latch | pass |
+| T7 | Live turn not cut by its own level | pass |
+| T8 | TURNING exits unchanged (a, b) | pass |
+| T9 | RSI floor margin (a-f) | pass |
+| T10 | Margin changes the RSI result | pass |
+| T11 | Status uses the amended pieces | pass |
+| T12a | All columns and history intact; four new columns | columns pass; **history not met**: no log table, a new row replaces the old one (§9) |
+| T12b | Nightly run; `rule_version = Rnd2-Tune1` | run passes; **`rule_version` not met** (Satwik: skip) |
+| T12c | Dashboard loads; no reset, job not paused | pass |
+
 **Round 2 UI fixtures (2026-11-30, Part C and the reset).** 1 to 10 in
 `tests/test_momentum_continuation_status_mapping.py` (10 also on the rendered dashboard,
 `tests/test_app_dashboard.py`); 11 and 12 in `tests/test_full_reset.py`.
@@ -375,6 +432,9 @@ but L1 FAIL, so status Monitored with flags `L1_FAILED` and `DAILY_SIGNAL_IN`.
   §9 log). Deferred until the log exists with about 4 to 8 weeks of rows.
 - **L1-R3** (higher-timeframe pass route, from BJ, untested) and **L1-R4** (weekly close below EMA21 and EMA50 guard, from
   AFRM) — parked in Round 1, **do not build** without asking.
+- **L1, beside R5:** a minimum EMA50 slope floor or any other new L1 check — considered and left out (tuning part 1),
+  **do not add** without asking.
+- **L3 tuning limits:** no latch on the TURNED exit; no change or tolerance on the monthly check or the `Mo ↗` display.
 - **L2:** daily stoch cross, sloping trendlines, moving-average support — considered and deferred or rejected, **do not
   add** without asking.
 - **L3:** daily stoch as score or gate, weekly MACD cross or slope point, RSI cap, `RSI_now > RSI_low_prev` check —
