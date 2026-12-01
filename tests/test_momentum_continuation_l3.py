@@ -62,21 +62,7 @@ class TestAnchor:
         if tier == "TURNING":
             assert anchor["gap_level"] == -10
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="Fixture 4 holds %K 'at 18 or above' and expects TURNED; under the amended exit (tuning note "
-        "2026-11-30) anything below 20.5 has given back more than half of the 18 -> 23 turn",
-    )
-    def test_fixture_4_banked_memory(self):
-        friday = _session(23, 18, week_end=True)
-        week = [_quiet(22), _quiet(21), _quiet(20), _quiet(19), _quiet(18, week_end=True)]  # Mon..next Fri
-        for quiet in week:
-            assert _l3_anchor([quiet])["tier"] == "NONE", "the day's own tier must be false"
-        sessions = [friday]
-        for age, today in enumerate(week[:4], start=1):  # Monday to Thursday
-            sessions.append(today)
-            assert _tier(*sessions) == ("TURNED", age)
-        assert _tier(*sessions, week[4]) == ("NONE", None)  # age 5
+    # Fixture 4 is replaced by T13 (test_momentum_continuation_tune1.py).
 
     def test_fixture_5_unbanked_tick(self):
         wednesday = _session(23, 18, week_end=False)
@@ -97,13 +83,6 @@ class TestAnchor:
         assert (anchor["tier"], anchor["age"], anchor["banked"]) == ("TURNED", 0, False)
 
     # --- Not note fixtures: the same rules from other angles ---
-
-    def test_banked_memory_lasts_while_k_holds_the_exit_level(self):
-        sessions = [_session(23, 18, week_end=True)]  # exit level 20.5
-        for age, k in enumerate([22, 21, 21, 20.5], start=1):
-            sessions.append(_quiet(k))
-            assert _tier(*sessions) == ("TURNED", age)
-        assert _tier(*sessions, _quiet(21, week_end=True)) == ("NONE", None)  # age 5
 
     def test_turning_exits_when_the_gap_falls_below_the_one_stored_on_the_firing_session(self):
         friday = _session(29, 30, d=36, d_prev=40, week_end=True)  # gap_level -10

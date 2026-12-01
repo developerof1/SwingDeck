@@ -68,7 +68,9 @@ MC = dict(
 - 2026-11-30, Round 2 tuning part 1 (`Momentum_Continuation_V2_ChangeNote_Round2_Tune_2026-11-30.md`): L1-R5 sideways
   cut (new), TURNED exit by giveback (L3-R1), margin on the RSI floor (L3-R3), and "K−D narrowing" reworded to "K−D
   rising". No queue or status reset: rows pick the rules up as the nightly queue reaches them.
-- `rule_version`, asked for by the Round 2 notes, has not been built (Satwik's decision each time).
+- 2026-12-01, revised tuning note (same file): fixture T13 replaces L3 fixture 4, the exit formula is written as built, and
+  `rule_version` is dropped. No engine change.
+- `rule_version`, asked for by the earlier Round 2 notes, has not been built (Satwik's decision each time).
 
 ## 2. Data preparation
 - Scale O/H/L/C by `AdjClose / Close` per row so all prices are split/dividend adjusted. Drop rows that are dividend/split markers or have no prices. De-duplicate dates (keep first).
@@ -362,14 +364,13 @@ fed straight into the functions. Re-run 2026-11-30 after the rename.
 | 16b | Run completes; retired columns null; `rule_version` | run and nulls pass; **`rule_version` not met** (not built) |
 | 16c | Existing dashboard loads | pass |
 
-**Round 2 tuning part 1 (2026-11-30).** T1 to T12 in `tests/test_momentum_continuation_tune1.py` (T12 also in
+**Round 2 tuning part 1 (2026-11-30, note revised 2026-12-01).** T1 to T13 in `tests/test_momentum_continuation_tune1.py` (T12 also in
 `tests/test_refresh_job.py` and `tests/test_app_dashboard.py`); the L3 fixtures above re-run.
 
 | # | Check | Result |
 |---|---|---|
 | L3 1-3, 5, 7-9, 11-15 | Re-run on the amended engine (11 and 12 pass the new weekly-close argument) | pass |
-| L3 4 | Banked memory | **fails**: it holds %K "at 18 or above"; from 18 up to 20.5 is now NONE (the new exit). Holds from 20.5 to 50. Fixture unchanged, kept as a strict expected failure |
-| L3 6, 10 | | replaced by T5, T9 |
+| L3 4, 6, 10 | Written for the old TURNED exit and RSI floor | replaced by T13, T5, T9 |
 | L3 16a | Log table keeps earlier values | **not met**: no log table (§9) |
 | L3 16b | Run completes; retired columns null; `rule_version` | run and nulls pass; **`rule_version` not met** |
 | L3 16c | Dashboard loads | pass |
@@ -385,8 +386,9 @@ fed straight into the functions. Re-run 2026-11-30 after the rename.
 | T10 | Margin changes the RSI result | pass |
 | T11 | Status uses the amended pieces | pass |
 | T12a | All columns and history intact; four new columns | columns pass; **history not met**: no log table, a new row replaces the old one (§9) |
-| T12b | Nightly run; `rule_version = Rnd2-Tune1` | run passes; **`rule_version` not met** (Satwik: skip) |
+| T12b | Nightly run | pass |
 | T12c | Dashboard loads; no reset, job not paused | pass |
+| T13 | Banked memory under the new exit | pass |
 
 **Round 2 UI fixtures (2026-11-30, Part C and the reset).** 1 to 10 in
 `tests/test_momentum_continuation_status_mapping.py` (10 also on the rendered dashboard,

@@ -4,7 +4,7 @@ docs/Momentum_Continuation_V2_ChangeNote_Round2_Tune_2026-11-30.md; values are f
 into the functions, no price history needed. As the note says, the sideways fixtures assume
 the slope route passes, no L1-R1 cut and enough weekly bars unless a row says otherwise
 (the tests/mc_rows.py baseline). T12 is split between here, test_refresh_job.py (nightly
-run) and test_app_dashboard.py (dashboard load)."""
+run) and test_app_dashboard.py (dashboard load). T13 replaces fixture 4 of the L3 note."""
 
 import pandas as pd
 import pytest
@@ -176,6 +176,19 @@ class TestTurnedGiveback:
         anchor = _l3_anchor([friday, later])
         assert anchor["tier"] == tier
         assert anchor["exit_level"] is None
+
+    def test_fixture_t13_banked_memory(self):
+        week = [_later(k) for k in (22.0, 21.0, 20.5, 21.0)]  # Mon to Thu
+        next_friday = _session(21.0, 23.0, week_end=True)
+        for day in [*week, next_friday]:
+            assert _l3_anchor([day])["tier"] == "NONE", "no new turn fires"
+        sessions = [FRIDAY_TURN]
+        for age, today in enumerate(week, start=1):
+            sessions.append(today)
+            anchor = _l3_anchor(sessions)
+            assert (anchor["tier"], anchor["age"], anchor["exit_level"]) == ("TURNED", age, 20.5)
+        anchor = _l3_anchor([*sessions, next_friday])  # age 5
+        assert (anchor["tier"], anchor["age"]) == ("NONE", None)
 
     # --- Not note fixtures ---
 

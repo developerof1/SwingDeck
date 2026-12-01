@@ -66,7 +66,7 @@ L1 = PASS if (slope_pass or r2_pass) and not r1_cut and not sideways else FAIL
 tier_at(s):   # unchanged for TURNING; for TURNED add the exit level
     turned  = Kn > Kp and Kp <= L3_K_CEIL
     turn_level = Kp                                         # logged as before
-    exit_level = Kp + L3_GIVEBACK * (Kn - Kp)               # fixed on the firing session s; with 0.5 this is the midpoint of the turn leg
+    exit_level = Kn - L3_GIVEBACK * (Kn - Kp)               # fixed on the firing session s; L3_GIVEBACK is the share of the turn leg %K may give back (0.6 would allow 60%); with 0.5 this is the midpoint leg
 
 a TURNED candidate is valid today when ALL of:
     K_now(t) <= L3_K_CEIL                                   # unchanged
@@ -91,10 +91,10 @@ It replaces `macd_line > 0`; it is not in addition to it (anything above +1.0% i
 `(K−D)_now > (K−D)_prev` means **K−D rose**: %K is gaining on %D. When %K is under %D that does shrink the gap, which is why the older text says "narrowing". When %K is above %D the same test widens the gap. The test is the signed difference and is unchanged. In comments, log descriptions and docs, say "K−D rising (K gaining on D)". Do not change the code for this.
 
 ## Log additions (§9)
-Append-only. New columns: `l1_cross13, l1_r5_cut, l3_exit_level, wk_macd_pct`. New rows carry `rule_version = Rnd2-Tune1`; earlier rows keep their values. The new flag is `L1_SIDEWAYS` (see above). No column is dropped or renamed.
+Append-only. New columns: `l1_cross13, l1_r5_cut, l3_exit_level, wk_macd_pct`. The new flag is `L1_SIDEWAYS` (see above). No column is dropped or renamed.
 
 ## Unit-test fixtures (implementation checks only; feed the values directly, no price data needed)
-Run the L3 note's fixtures 1 to 16 again, except fixtures 6 and 10, which are replaced by T5 and T9 below. Fixtures 3 and 13 give the same results as before (wording only). Fixture 14 (the status table) is unchanged. In the sideways fixtures assume `slope_pass` True, `r1_cut` False and at least 54 weekly bars, unless the row says otherwise.
+Run the L3 note's fixtures 1 to 16 again, except fixtures 4, 6 and 10, which were written for the old TURNED exit and the old RSI floor and are replaced by T13, T5 and T9 below. Fixtures 3 and 13 give the same results as before (wording only). Fixture 14 (the status table) is unchanged. In the sideways fixtures assume `slope_pass` True, `r1_cut` False and at least 54 weekly bars, unless the row says otherwise.
 
 | # | Check | Inputs | Expected |
 |---|---|---|---|
@@ -109,7 +109,8 @@ Run the L3 note's fixtures 1 to 16 again, except fixtures 6 and 10, which are re
 | T9 | RSI floor margin (replaces fixture 10) | (weekly close, macd_line): (a) 100, 1.2 (b) 100, 1.0 (c) 100, 0.8 (d) 100, −0.1 (e) 250, 2.6 (f) 250, 2.5 | floor: (a) 40 (b) 50 (exactly 1.0 uses 50) (c) 50 (d) 50 (e) 40 (macd_pct 1.04) (f) 50 (macd_pct 1.0) |
 | T10 | Margin changes the RSI result | Weekly close 100, macd_line 0.5, RSI minimum over the pullback 46, higher lows True | floor 50, `rsi_held` False, `l3_rsi_regime` False (the earlier "above zero" rule would have used floor 40 and passed) |
 | T11 | Status uses the amended pieces | L1 PASS, `l2_state` CONFIRMED, banked TURNED (K 18 → 23) that has fallen to K 20.0, regime True, monthly True | Monitored (the anchor has exited). With K back at 21.0: Qualified |
-| T12 | History kept, nothing else moves | After the build: (a) read the log table (b) run one nightly cycle (c) load the dashboard | (a) all columns and history intact; the four new columns exist. (b) runs with no error; new rows have `rule_version = Rnd2-Tune1`. (c) loads with no error. No queue reset happened and the job was not paused |
+| T12 | History kept, nothing else moves | After the build: (a) read the log table (b) run one nightly cycle (c) load the dashboard | (a) all columns and history intact; the four new columns exist. (b) runs with no error. (c) loads with no error. No queue reset happened and the job was not paused |
+| T13 | Banked memory under the new exit (replaces fixture 4) | TURNED true on a Friday: K_prev 18, K_now 23, so `exit_level` 20.5. Following Mon, Tue, Wed, Thu %K: 22, 21, 20.5, 21 (each at or above 20.5 and at or below 50; no new turn fires). Next Friday: same conditions | Mon–Thu: TURNED, ages 1–4. Next Friday: age 5, NONE |
 
 ## Known limits (do not "fix" without asking)
 - Do not add a minimum EMA50 slope floor, or any other L1 check, next to L1-R5. They were considered and left out.
@@ -118,25 +119,21 @@ Run the L3 note's fixtures 1 to 16 again, except fixtures 6 and 10, which are re
 - Do not build a latch for the TURNED exit.
 
 ## Definition of done
-1. L1-R5, the amended TURNED exit and the amended RSI floor are in the code, config-driven, with the four new log columns written (append-only) and `rule_version = Rnd2-Tune1`.
-2. The fixtures pass: the L3 note's fixtures 1 to 16 (except 6 and 10) and T1 to T12 above. Report any that do not. Do not adjust a fixture to make it pass.
+1. L1-R5, the amended TURNED exit and the amended RSI floor are in the code, config-driven, with the four new log columns written (append-only).
+2. The fixtures pass: the L3 note's fixtures 1 to 16 (except 4, 6 and 10) and T1 to T13 above. Report any that do not. Do not adjust a fixture to make it pass.
 3. No queue reset, no pause of the nightly job, no log column dropped.
 4. The nightly job code runs end to end on a small fixture dataset and the existing dashboard code loads without error. (Live counts are read from the log after the first real nightly run, not by Claude Code.)
 
 ---
 
-## Build decisions (added at build time, 2026-11-30; the note above is otherwise verbatim)
+## Build decisions (added at build time; the note above is verbatim)
 
-**Agreed with Satwik:**
-- **`rule_version` was not built** (as in the earlier Round 2 parts). **DoD 1 and fixture T12(b) are not met on that point**,
-  and fixture 16(b)'s `rule_version` line is not met either.
-- **`L3_GIVEBACK` means what its name says**, the share of the turn leg that %K may give back:
-  `exit_level = Kn - L3_GIVEBACK * (Kn - Kp)`. The note's formula, `Kp + L3_GIVEBACK * (Kn - Kp)`, gives the same level at
-  0.5 and the opposite meaning at any other value.
-
-**Fixture that no longer holds:** L3 fixture 4 (banked memory) keeps %K "at 18 or above" and expects TURNED. Under the
-amended exit, 18 up to (not including) 20.5 is now NONE; it still holds from 20.5 to 50. The fixture was not changed; its
-test is a strict expected failure.
+**Revision received 2026-12-01.** The note above is the revised version. It differs from the one first built in three places,
+all matching or confirming the build, so no engine code changed:
+- `exit_level = Kn - L3_GIVEBACK * (Kn - Kp)`: `L3_GIVEBACK` is the share of the turn leg that %K may give back, as
+  agreed with Satwik at build time (the first version read `Kp + L3_GIVEBACK * (Kn - Kp)`).
+- `rule_version` is no longer asked for by this note (it was not built).
+- Fixture T13 replaces L3 fixture 4, which no longer held under the amended exit.
 
 **Log storage** is unchanged from earlier parts: no append-only table exists, so fixture T12(a) can only be checked for
 columns (all kept, four added). Earlier nights survive in git history.
