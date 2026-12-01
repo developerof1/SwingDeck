@@ -1,11 +1,6 @@
 {
   "night_key": "2026-12-01",
   "remaining": [
-    "CMCSA",
-    "CMG",
-    "CNI",
-    "COCO",
-    "COHR",
     "COIN",
     "COST",
     "CP",
@@ -82,5 +77,5 @@
   ],
   "total": 258,
   "rotation_cursor": 179,
-  "last_batch_at": "2026-12-01T16:06+00:00"
+  "last_batch_at": "2026-12-01T16:18+00:00"
 }
