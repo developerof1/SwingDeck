@@ -1,7 +1,7 @@
 {
-  "night_key": "2026-11-30",
+  "night_key": "2026-12-01",
   "total": 258,
-  "completed": 0,
-  "status": "incomplete",
-  "finished_at": "2026-12-01T01:47+00:00"
+  "completed": 258,
+  "status": "complete",
+  "finished_at": "2026-12-02T03:59+00:00"
 }
