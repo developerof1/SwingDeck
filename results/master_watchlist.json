@@ -1,7 +1,7 @@
 {
   "setups": {
     "momentum_continuation": {
-      "generated_at": "2026-12-04T15:38+00:00",
+      "generated_at": "2026-12-04T18:10+00:00",
       "evaluated_session": "2026-12-03",
       "results": [
         {
@@ -11634,7 +11634,7 @@
           "macd_turning": null,
           "diagnostics": {
             "close": 59.78,
-            "atr_14": 1.8823589045674816,
+            "atr_14": 1.8823589045674813,
             "l1_slope_pass": false,
             "l1_r2_pass": false,
             "l1_mroll": false,
@@ -11659,7 +11659,7 @@
             "pb_ref_high": 67.05,
             "pb_dip": true,
             "pb_active": true,
-            "pb_depth_atr": 3.8621752644299563,
+            "pb_depth_atr": 3.8621752644299567,
             "sup_n_valid_zones": 3,
             "sup_at_support": false,
             "sup_zone_bottom": null,
@@ -13429,7 +13429,7 @@
           "macd_turning": false,
           "diagnostics": {
             "close": 92.97,
-            "atr_14": 2.5091389165256794,
+            "atr_14": 2.508781773668536,
             "l1_slope_pass": true,
             "l1_r2_pass": true,
             "l1_mroll": false,
@@ -13454,13 +13454,13 @@
             "pb_ref_high": 104.96,
             "pb_dip": true,
             "pb_active": true,
-            "pb_depth_atr": 4.7785317588562,
+            "pb_depth_atr": 4.779212016702148,
             "sup_n_valid_zones": 5,
             "sup_at_support": true,
-            "sup_zone_bottom": 92.18771382806858,
-            "sup_zone_top": 93.94453950423141,
+            "sup_zone_bottom": 92.18780311378286,
+            "sup_zone_top": 93.94445021851713,
             "sup_zone_touches": 3,
-            "sup_cancel_level": 89.6785749115429,
+            "sup_cancel_level": 89.67902134011433,
             "sup_broken": false,
             "l3_eval": true,
             "l3_tier": "NONE",
@@ -13487,8 +13487,8 @@
             "mo_computable": true,
             "l3_mo_ok": true,
             "l3_score": null,
-            "d_K": 8.37476837386247,
-            "d_D": 8.101937908137113,
+            "d_K": 8.362445894579613,
+            "d_D": 8.097830415042829,
             "d_K_prev": 8.384278366743205,
             "d_D_prev": 9.62411432843451,
             "d_cross_up": true
@@ -13883,7 +13883,7 @@
           "status": "MONITORED",
           "label": null,
           "ui_group": "other",
-          "evaluated_session": "2026-12-02",
+          "evaluated_session": "2026-12-03",
           "l1_state": "FAIL",
           "l2_state_old": null,
           "l2_age_old": null,
@@ -13904,8 +13904,8 @@
           ],
           "macd_turning": null,
           "diagnostics": {
-            "close": 55.05,
-            "atr_14": 1.3878050496021666,
+            "close": 57.47,
+            "atr_14": 1.4615332603448692,
             "l1_slope_pass": false,
             "l1_r2_pass": false,
             "l1_mroll": false,
@@ -13930,7 +13930,7 @@
             "pb_ref_high": 65.485,
             "pb_dip": true,
             "pb_active": true,
-            "pb_depth_atr": 7.519067611831604,
+            "pb_depth_atr": 5.48396688427655,
             "sup_n_valid_zones": 4,
             "sup_at_support": false,
             "sup_zone_bottom": null,
@@ -14244,10 +14244,10 @@
             "mo_computable": true,
             "l3_mo_ok": false,
             "l3_score": null,
-            "d_K": 89.63663345916103,
-            "d_D": 89.00682412378764,
-            "d_K_prev": 88.8064157328241,
-            "d_D_prev": 88.99377290877852,
+            "d_K": 89.63663345916105,
+            "d_D": 89.00682412378767,
+            "d_K_prev": 88.80641573282412,
+            "d_D_prev": 88.99377290877855,
             "d_cross_up": true
           }
         },
@@ -14904,9 +14904,9 @@
             "l3_mo_ok": true,
             "l3_score": null,
             "d_K": 82.55639142452979,
-            "d_D": 76.42596512762536,
+            "d_D": 76.42596512762533,
             "d_K_prev": 77.29250469962555,
-            "d_D_prev": 67.06889026616138,
+            "d_D_prev": 67.06889026616136,
             "d_cross_up": false
           }
         },
@@ -16830,7 +16830,7 @@
           "macd_turning": false,
           "diagnostics": {
             "close": 219.29,
-            "atr_14": 6.831106024380954,
+            "atr_14": 6.831106024380956,
             "l1_slope_pass": true,
             "l1_r2_pass": true,
             "l1_mroll": false,
@@ -16855,7 +16855,7 @@
             "pb_ref_high": 219.7368716871,
             "pb_dip": false,
             "pb_active": false,
-            "pb_depth_atr": 0.06541717922472302,
+            "pb_depth_atr": 0.065417179224723,
             "sup_n_valid_zones": 3,
             "sup_at_support": false,
             "sup_zone_bottom": null,
@@ -17395,7 +17395,7 @@
           "macd_turning": false,
           "diagnostics": {
             "close": 37.43,
-            "atr_14": 1.7519692893627716,
+            "atr_14": 1.7516121465056291,
             "l1_slope_pass": true,
             "l1_r2_pass": false,
             "l1_mroll": false,
@@ -17420,7 +17420,7 @@
             "pb_ref_high": 45.1932483121,
             "pb_dip": true,
             "pb_active": true,
-            "pb_depth_atr": 4.431155477002489,
+            "pb_depth_atr": 4.432058962132262,
             "sup_n_valid_zones": 2,
             "sup_at_support": false,
             "sup_zone_bottom": null,
@@ -17453,8 +17453,8 @@
             "mo_computable": true,
             "l3_mo_ok": true,
             "l3_score": 2,
-            "d_K": 14.30715978191426,
-            "d_D": 13.219364056725496,
+            "d_K": 14.289082209371307,
+            "d_D": 13.213338199211178,
             "d_K_prev": 12.134373685701064,
             "d_D_prev": 17.963371307282916,
             "d_cross_up": true
@@ -18150,7 +18150,7 @@
           "macd_turning": false,
           "diagnostics": {
             "close": 205.49,
-            "atr_14": 4.467176993689225,
+            "atr_14": 4.467176993689226,
             "l1_slope_pass": true,
             "l1_r2_pass": false,
             "l1_mroll": false,
@@ -18209,9 +18209,9 @@
             "l3_mo_ok": false,
             "l3_score": null,
             "d_K": 88.76268878245315,
-            "d_D": 79.19043147759011,
+            "d_D": 79.19043147759014,
             "d_K_prev": 79.38050385138611,
-            "d_D_prev": 70.44884195414363,
+            "d_D_prev": 70.44884195414365,
             "d_cross_up": false
           }
         },
