@@ -1,7 +1,7 @@
 {
   "setups": {
     "momentum_continuation": {
-      "generated_at": "2026-12-08T17:02+00:00",
+      "generated_at": "2026-12-08T19:07+00:00",
       "evaluated_session": "2026-12-07",
       "results": [
         {
@@ -2312,7 +2312,7 @@
           "macd_turning": null,
           "diagnostics": {
             "close": 83.49,
-            "atr_14": 4.983235161136154,
+            "atr_14": 4.983592303993297,
             "l1_slope_pass": false,
             "l1_r2_pass": false,
             "l1_mroll": false,
@@ -2337,13 +2337,13 @@
             "pb_ref_high": 158.18,
             "pb_dip": true,
             "pb_active": true,
-            "pb_depth_atr": 14.988255136442538,
+            "pb_depth_atr": 14.987181022041419,
             "sup_n_valid_zones": 3,
             "sup_at_support": true,
-            "sup_zone_bottom": 79.99419120971595,
-            "sup_zone_top": 86.68580879028404,
+            "sup_zone_bottom": 79.99410192400167,
+            "sup_zone_top": 86.68589807599832,
             "sup_zone_touches": 3,
-            "sup_cancel_level": 75.0109560485798,
+            "sup_cancel_level": 75.01050962000838,
             "sup_broken": false,
             "l3_eval": false,
             "l3_tier": null,
