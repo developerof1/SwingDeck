@@ -6,6 +6,12 @@
       "ticker": "CCL",
       "pinned_at": "2026-11-24T05:56Z",
       "pinned_group": "developing"
+    },
+    {
+      "setup": "momentum_continuation",
+      "ticker": "XYZ",
+      "pinned_at": "2026-12-09T02:22Z",
+      "pinned_group": "qualified"
     }
   ]
 }
