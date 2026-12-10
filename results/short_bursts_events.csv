@@ -1,0 +1,6 @@
+ticker,arm_date,arm_tier,fire_date,window_day_of_fire,capitulation_in_window,qqq_weak,conviction,l2_state,status,end_date,sessions_fire_to_end
+WOOF,2026-12-01,A,2026-12-03,2,false,false,Moderate,INVALIDATED,MONITORED,2026-12-09,4
+ADBE,2026-12-03,B,2026-12-08,3,false,false,Low,INVALIDATED,MONITORED,2026-12-09,1
+AAP,2026-12-08,B,2026-12-09,1,false,false,Low,CONFIRMED,DEVELOPING,,
+AGCO,2026-12-08,B,,,false,,Low,ARMED,DEVELOPING,,
+ALB,2026-12-08,B,,,false,,Low,ARMED,DEVELOPING,,
