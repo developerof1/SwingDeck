@@ -197,6 +197,16 @@ div[data-testid="stMarkdownContainer"] .sd-row * {
 .sd-check-turning {
     color: rgba(226, 232, 240, 0.85) !important;
 }
+/* Short Bursts' armed (waiting for the turn) glyph - the existing amber of .sd-badge, muted. */
+.sd-check-armed {
+    color: rgba(245, 158, 11, 0.8) !important;
+}
+/* One plain line above a setup's accordion (Short Bursts' QQQ regime); muted like the row text. */
+.sd-setup-note {
+    color: rgba(250, 250, 250, 0.6) !important;
+    font-size: 0.85rem;
+    margin: 0.4rem 0 0.2rem 0.25rem;
+}
 .sd-check-none {
     color: rgba(250, 250, 250, 0.4) !important;
 }
@@ -660,14 +670,17 @@ def open_settings_dialog() -> None:
         st.rerun()
 
 
-def _bucket_by_group(results: list[dict], stale_tickers: set[str]) -> dict[str, list[dict]]:
-    """Buckets by ui_group, then stable-sorts each bucket so today's refreshed rows sit above
-    yesterday's stale (dimmed) ones - list.sort() is stable, so within "fresh" and within
-    "stale" the original ordering is left untouched."""
+def _bucket_by_group(results: list[dict], stale_tickers: set[str], sort_key=None) -> dict[str, list[dict]]:
+    """Buckets by ui_group, orders each bucket by the setup's own `sort_key` when it has one, then
+    stable-sorts each bucket so today's refreshed rows sit above yesterday's stale (dimmed) ones -
+    list.sort() is stable, so within "fresh" and within "stale" the earlier ordering is left
+    untouched."""
     by_group: dict[str, list[dict]] = {GROUP_QUALIFIED: [], GROUP_DEVELOPING: [], GROUP_OTHER: [], GROUP_UNKNOWN: []}
     for r in results:
         by_group.setdefault(r.get("ui_group", GROUP_UNKNOWN), []).append(r)
     for rows in by_group.values():
+        if sort_key is not None:
+            rows.sort(key=sort_key)
         rows.sort(key=lambda r: r["ticker"] in stale_tickers)
     return by_group
 
@@ -693,7 +706,7 @@ def render_setup_accordion(setup: Setup, setup_data: dict, watchlist_id: str, st
     results = setup_data.get("results", [])
     errors = setup_data.get("errors", [])
 
-    by_group = _bucket_by_group(results, stale_tickers)
+    by_group = _bucket_by_group(results, stale_tickers, setup.sort_key_for)
     qualified_rows = by_group[GROUP_QUALIFIED]
     developing_rows = by_group[GROUP_DEVELOPING]
     other_rows = by_group[GROUP_OTHER] + by_group[GROUP_UNKNOWN]
@@ -705,6 +718,9 @@ def render_setup_accordion(setup: Setup, setup_data: dict, watchlist_id: str, st
     is_open = st.session_state[open_key]
 
     chevron_class = "sd-setup-chevron sd-setup-chevron-open" if is_open else "sd-setup-chevron"
+    note = setup.header_for(setup_data)
+    if note:
+        st.html(f'<div class="sd-setup-note">{note}</div>')
     with st.container(key=f"sd_setup_header_{watchlist_id}_{setup.id}"):
         st.html(
             '<div class="sd-setup-header">'

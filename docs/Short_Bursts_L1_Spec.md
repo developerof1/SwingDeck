@@ -1,0 +1,149 @@
+# Short Bursts — L1 Specification (V1)
+
+## What Short Bursts is
+A second SwingDeck setup, independent of Momentum Continuation (MC). Long side only, ultra-short holds (days, under about 2 weeks), aiming for 5%+ trades, with a high volume of trades. It looks for oversold names that are positioned to bounce, including names in bearish trends, to keep the candidate pool wide. Entry timing is manual (TradingView); SwingDeck only flags names.
+
+It must plug in as its own module and must not change MC logic, config, statuses, results or logs.
+
+## Layer structure (same chain idea as MC)
+- **L1 — gate.** Is the name oversold on the weekly and not still rolling over on the daily? This spec.
+- **L2 — setup layer.** Not designed yet. Defined in a later part.
+- **L3 — confirmation/trigger layer.** Not designed yet. Defined in a later part.
+- **Combine** maps L1/L2/L3 into a status (Qualified / Developing / Monitored), then an **exit layer** (stop, trail, time stop). Both later.
+
+Only L1 is built now. Do not build L2, L3, combine or exit.
+
+## Naming
+- Label: **Short Bursts**. Setup id (results/pin key): `short_bursts`. Config prefix: `sb_`.
+- All thresholds live in one config block (follow MC's convention in `gates.py`).
+
+## Data and timing
+- Same watchlists as MC and the same shared Tiingo daily fetch (fetch once per ticker, shared across setups). Use the most recent 12-15 months of it.
+- Completed bars only. Never evaluate a partial daily bar (the nightly cron also runs hourly during market hours).
+- Weekly bars are derived from daily. A week is complete once its last trading day has closed, so Thursday completes the week when Friday is a market holiday. (MC treats holiday-shortened weeks as in progress; Short Bursts uses this corrected rule. Do not change MC.) Use the NYSE holiday calendar; if the repo has none, ask me.
+
+## L1 rules
+All indicators: Stochastic (14,3,3).
+1. **Weekly gate:** weekly D < 30 on the last completed week.
+2. **Daily gate:** on the last completed session, K < 50 AND (K <= 30 OR K > previous session's K). In words: daily K is below 50, and either deeply oversold or already turning up.
+3. **ROC warning (not a veto):** 5-day ROC = close / close 5 completed sessions ago - 1. If ROC <= -15%, set `roc_warning` true. It does not change the L1 result; the name can still pass.
+
+L1 result: **PASS** if rules 1 and 2 both hold; **FAIL** otherwise; **NOT_EVALUABLE** if there are fewer than 30 completed weekly bars (this also covers the daily and ROC history needs, so there is no separate daily minimum).
+
+Deliberately not in V1: no trend or net-price-change condition, no monthly condition, no MA gate, no beta filter, no badges.
+
+## Logged fields (non-gating), per ticker
+- Weekly K, weekly D, daily K, previous daily K, 5-day ROC, `roc_warning`.
+- Percent distance of the last close from EMA 21, 50 and 200.
+- ATR% = 14-day ATR / close (no floor yet; we will set one after seeing data).
+
+## Files and logging
+- ROC warnings: a plain file (not an append-only log, no `rule_version`) with ticker, date, ROC value, L1 result and final status. Final status stays blank until combine exists. Choose the format and location to fit the repo and tell me what you chose.
+- One summary line per run: how many tickers were NOT_EVALUABLE.
+- No traded flag.
+
+## Not in this part (decided later, in the combine chat)
+Status mapping, pinning groups, row copy, UI accordion and reset scope. For now write the results file for `short_bursts`, and make sure the existing dashboard and nightly job do not error on it. Do not run `full_reset.py`.
+
+## Tests
+Write unit-test fixtures for: weekly gate pass/fail at the 30 boundary; daily gate cases (K >= 50; K <= 30 falling; K between 30 and 50 rising; K between 30 and 50 falling); ROC warning at exactly -15%; Friday-holiday week completing on Thursday; fewer than 30 weekly bars giving NOT_EVALUABLE; a partial daily bar being ignored. Report pass/fail; do not adjust a fixture to make it pass.
+
+---
+
+# As built (2026-12-02)
+
+Code: `src/setups/short_bursts/` (`gates.py` config block and indicator columns, `rules_engine.py` L1, `roc_warnings.py` the file and summary line, `__init__.py` the Setup adapter) and `src/nyse_calendar.py`. Tests: `tests/test_short_bursts.py`, `tests/test_short_bursts_job.py`, `tests/test_nyse_calendar.py`.
+
+## Decisions Satwik made
+- **Calendar:** hand-coded NYSE rules module, no new dependency. Scheduled closures plus weekend observance (Saturday holiday closes the Friday, Sunday the Monday, New Year's on a Saturday closes nothing), Juneteenth from 2022, Good Friday from an Easter calculation. One-off closures go in `SPECIAL_CLOSURES` by hand (only 2025-01-09 so far).
+- **Completed daily bar:** a row dated today (US/Eastern) counts only on a trading day from 16:00 ET plus `SB_CLOSE_BUFFER_MIN` = 30 minutes. Earlier rows always count. The clock is `gates.now_et()` and is injectable.
+- **UI:** the setup is registered normally, so the existing generic accordion shows it. Rows carry `status: null` and `ui_group: other`, so they sit under "Monitored"; the one line of copy is `L1 PASS`, `L1 FAIL` or `L1 not evaluable (under 30 completed weeks)`. No pin control appears (pinning is Qualified/Developing only). No `app.py` change.
+- **Side outputs:** an optional `Setup.after_batch(rows, results_dir)` hook, called by `refresh_job.run_after_batch_hooks` once per scheduled batch (never in the TICKERS_OVERRIDE debug path; a hook that raises is reported and skipped). Both the Actions cron and the app's `workflow_dispatch` run the same `scripts/refresh_job.py`, so one hook covers both. MC defines none.
+
+## Defaults I chose (not asked; change on request)
+- History trimmed to the last `SB_HISTORY_MONTHS` = 15 months of completed sessions.
+- Config constants are `SB_*` (upper case, like MC's); logged keys are `sb_*`.
+- Percent fields are percent numbers, not fractions: `sb_roc_pct` = -15.0 means -15%, likewise the EMA distances and `sb_atr_pct`. `SB_ROC_WARN_PCT` = -15.0, compared with a 1e-9 tolerance so exactly -15% warns despite float rounding.
+- A missing weekly D or daily K fails its gate (so L1 FAIL); only fewer than 30 weekly bars gives NOT_EVALUABLE. A NOT_EVALUABLE row logs whatever is computable, with the gates null and `roc_warning` false.
+- EMA distances are null until there are at least that many sessions (EMA200 needs 200).
+- ROC warnings file: `results/short_bursts_roc_warnings.csv`, columns `ticker,date,roc_pct,l1_result,final_status`. One row per (ticker, evaluated session): re-evaluating the same session rewrites it (or removes it if the warning is gone), other sessions and tickers are never touched, an already filled `final_status` is kept. CSV rather than JSON because `refresh_job.load_prior_names` reads every `results/*.json`. The Actions job already commits `results/`.
+- Summary line, per scheduled batch: `[short_bursts] N of M ticker(s) in this batch NOT_EVALUABLE; K ROC warning row(s) in short_bursts_roc_warnings.csv.`
+- Results live where MC's do: a `short_bursts` key inside each `results/<watchlist>.json`.
+- Not run: `full_reset.py`, and no queue reset (nothing of the new setup's rows can mix with old-rule rows). Rows appear as the queue drains.
+
+## Row shape (`results/<watchlist>.json` → `setups.short_bursts.results[]`)
+`ticker, name, sector, thesis, status (null), ui_group ("other"), evaluated_session, l1_state, roc_warning, flags (["ROC_WARNING"] / ["NOT_EVALUABLE"]), diagnostics`. Diagnostics: `close, sb_weekly_k, sb_weekly_d, sb_daily_k, sb_daily_k_prev, sb_roc_pct, sb_dist_ema21_pct, sb_dist_ema50_pct, sb_dist_ema200_pct, sb_atr_pct, sb_weekly_bars, sb_last_week, sb_partial_dropped`, and each rule's pieces separately: `sb_weekly_gate, sb_gate_k_below_max, sb_gate_k_oversold, sb_gate_k_rising, sb_daily_gate`.
+
+## Known limits
+- An unscheduled exchange closure not yet in `SPECIAL_CLOSURES` makes a week look in progress until the next week's first session arrives (the safe side).
+- The 30-minute buffer is a guess at Tiingo's end-of-day lag; it has not been measured against real fetch times.
+- No acceptance replay on real prices has been run (no Tiingo key locally); the end-to-end job test uses synthetic prices.
+
+---
+
+# R1 as built (2026-12-09)
+
+Change note: `Short_Bursts_L1_ChangeNote_R1_2026-12-09.md` (same folder). It wins over V1 above where they differ. L1 now PASSES when all four hold: weekly D < 50, ATR% >= 3.0, close >= 6.0% below EMA21, daily K < 50. The daily turn clause is gone (L3's job); capitulation (ROC5 <= -15%) is a positive tag, not a veto; a stretch tier A/B is logged, never gating.
+
+## Config (top of `gates.py`; the note's lower-case names are the upper-case constants here)
+`SB_WEEKLY_D_MAX` 50, `SB_ATR_PCT_MIN` 3.0, `SB_BELOW_EMA21_MIN_PCT` 6.0, `SB_TIER_A_BELOW_EMA21_PCT` 8.0, `SB_DAILY_K_MAX` 50, `SB_ROC_CAPITULATION_PCT` -15.0 (was `SB_ROC_WARN_PCT`). Removed: `SB_DAILY_K_OVERSOLD` (the K <= 30 clause).
+
+## Logged fields
+New in `diagnostics`: `below_ema21_pct` (= 100 * (EMA21 - close) / EMA21, **positive below the EMA**), `capitulation`, `stretch_tier`, `fail_reasons` (subset of `weekly, atr, stretch, daily`, in that order; `[]` on PASS; null when NOT_EVALUABLE), and one piece per gate: `sb_weekly_gate`, `sb_atr_gate`, `sb_stretch_gate`, `sb_daily_gate`. `sb_dist_ema21_pct` keeps its V1 sign (negative below) and is exactly `-below_ema21_pct`. Removed (nothing read them): `sb_gate_k_below_max`, `sb_gate_k_oversold`, `sb_gate_k_rising`. `sb_daily_k` and `sb_daily_k_prev` are still logged for L3.
+Row level: `capitulation` added; `roc_warning` kept with the same value as an alias (read by nothing but this setup's own CSV code and tests; the dashboard and job never read it). The flag `ROC_WARNING` is renamed `CAPITULATION` (nothing read flags).
+ROC file `results/short_bursts_roc_warnings.csv`: same path and columns, plus `capitulation` ("true") and `stretch_tier` appended; rows exist only for capitulation. Summary line now says "capitulation row(s)".
+
+## Defaults I chose where the note was silent
+- `stretch_tier` is computed on every evaluable row (A if >= 8.0% below EMA21 or capitulation, else B; null only when there is neither a distance nor a capitulation), though it is only meaningful on PASS rows. NOT_EVALUABLE rows: null.
+- A missing ATR%, EMA21 distance or daily K fails its own gate. A NOT_EVALUABLE row still logs what is computable, with the gates, tier and `fail_reasons` null and `capitulation` false.
+- New diagnostics keys use the note's unprefixed names; the V1 keys keep their `sb_` prefix.
+
+## Not run
+The Dec 7 sanity check (COIN, INTU, SNPS, CRDO pass; CHWY, MU, NFLX, AFRM fail) needs the 16 daily CSVs, which are not in the repo or the upload. It has not been run. The unit fixtures and the end-to-end job test use synthetic prices.
+
+---
+
+# L2 / combine / row lifecycle / UI as built (2026-12-10)
+
+Change note: `Short_Bursts_L2_Combine_UI_ChangeNote_2026-12-09.md` (same folder). It wins over everything above where they differ; L1 R1 is unchanged. Chain: **L1 gate, L2 confirmation, combine, row lifecycle**; the QQQ regime is one market-wide input to combine.
+
+## Where it lives
+`gates.py` (config, plus `add_short_bursts_history`: L1's inputs as of each of the last 15 sessions), `l2.py` (the L2 state machine), `combine.py` (conviction, status, `evaluate_short_bursts` = the Setup's `evaluate`), `regime.py` (QQQ), `events.py` (episodes file), `side_outputs.py` (`after_batch`: ROC file, events file, summary line), `status_mapping.py` (status to group, row text, regime header, sort order). `rules_engine.py` (L1) is untouched. Shared code: `Setup` (src/setups/base.py) gains two optional hooks, `header_for` and `sort_key_for`; `app.py` uses them (one muted line above a setup's accordion, and a per-setup row order) plus two CSS classes (`.sd-check-armed`, `.sd-setup-note`). Momentum Continuation defines neither hook, so its dashboard output is unchanged.
+
+## Config (top of `gates.py`)
+`SB_L2_WINDOW_SESSIONS` 3, `SB_L2_QUIET_SESSIONS` 5, `SB_TARGET_PCT` 5.0, `SB_ROW_VALID_SESSIONS` 5, `SB_QQQ_BELOW_EMA21_MIN_PCT` 2.0 (the note's five), plus: `SB_L2_LOOKBACK_SESSIONS` 15 (the note's "last 15 completed sessions"), `SB_PRICE_TOLERANCE` 1e-9 (a High exactly at the target and a Close exactly at the burst low land on the note's side of the boundary despite float rounding), `SB_REGIME_SYMBOL` "QQQ", `SB_REGIME_EMA_SPAN` 21, `SB_REGIME_FETCH_DAYS` 480.
+
+## No look-ahead
+`add_short_bursts_history` re-runs the L1 indicator function on each prefix of the completed sessions (untrimmed history, then the usual 15-month trim relative to that session) and stores the inputs as `sb_h_wk_bars, sb_h_wk_d, sb_h_atr_pct, sb_h_below_ema21_pct, sb_h_roc_pct, sb_h_k` on the last 15 rows. A week counts in a session's input only if it was complete by then (Thursday before a Friday holiday included). L2 applies L1's own gate functions to those inputs; it recomputes neither the tier nor the capitulation tag. Cost: about 0.2 s per ticker.
+
+## L2 and combine, as built
+- Sessions are counted as rows of the completed-session frame. Arm day: the most recent session `s` with `t - s <= 8` where L1 passed on `s` and on none of the previous 5. Fire: first session in `s..min(s+3, t)` with K strictly above the prior session's. Burst low = lowest Low `s..f`. Target = `Close[f] * 1.05`. Events are scanned over the sessions after `f` up to today.
+- States, first match wins, exactly as the note's table. NONE vs EXPIRED when there is no live episode: EXPIRED if L1 passes today, else NONE.
+- Conviction: arm-day tier x regime (A+weak High; A+not weak and B+weak Moderate; B+not weak Low). The regime is read as of today for ARMED and as of the fire day for any fired state, so it does not move after the signal. An unknown regime (no QQQ bar for that session) is graded as not weak. Capitulation is a tag only.
+- Status: CONFIRMED with High or Moderate Qualified; ARMED, and CONFIRMED with Low, Developing; everything else Monitored (NOT_EVALUABLE included). Written for every ticker on every run, pinned ones too.
+- Status strings are `QUALIFIED / DEVELOPING / MONITORED` (same words as MC), mapped to the shared groups.
+
+## Logged fields
+Row level: `status, ui_group, evaluated_session, l1_state, l2_state, conviction, capitulation, roc_warning (alias), flags, diagnostics`. New in `diagnostics` (all `sb_`): `l2_state, arm_date, fire_date, window_day_of_fire, sessions_since_fire, days_left (ARMED only), burst_low, confirm_close, target_price, arm_tier, capitulation_in_window, qqq_weak, qqq_below_ema21_pct (the reading conviction was graded on), conviction, status`, plus three the note did not list: `qqq_today_below_ema21_pct` (today's reading, for the header), `end_date` and `sessions_fire_to_end` (the session the episode ended and the sessions from the fire to it; null while running).
+
+## QQQ regime
+`regime.py`. QQQ is in no watchlist, so the first Short Bursts evaluation in a process fetches it once through the shared Tiingo client (one extra Tiingo call per job run that evaluates anything; `scripts/refresh_job.py` is not involved) and every later ticker reuses it. The regime on a session is `100 * (EMA21 - close) / EMA21` on QQQ's completed closes (positive = below, EMA span 21, `adjust=False`, same method as L1's EMA21). A failed fetch is remembered for the process (no per-ticker retry), prints `WARNING [short_bursts] QQQ regime unavailable ...` and leaves the regime null, graded as not weak. The separate regime note `Short_Bursts_MarketRegime_Note_2026-12-09.md` was not available; the formula above is the one in the UI section of the change note.
+
+## Files (in `results/`, committed by the Actions job like the rest)
+- `short_bursts_events.csv`: one row per episode (ticker + arm date), updated in place, not append-only, no `rule_version`. Columns: `ticker, arm_date, arm_tier, fire_date, window_day_of_fire, capitulation_in_window, qqq_weak (only once fired), conviction, l2_state, status, end_date, sessions_fire_to_end`. A running episode that the next run no longer sees as live is closed (LAPSED if it had fired, EXPIRED if not) with the end date counted on the NYSE calendar. CSV (not JSON) because `refresh_job.load_prior_names` reads every `results/*.json`.
+- `short_bursts_roc_warnings.csv`: `final_status` is now filled with the row's status for that session (refreshed whenever the row is rewritten).
+- Summary line, one per batch: `[short_bursts] N ticker(s) in this batch: Q Qualified, D Developing, M Monitored, U NOT_EVALUABLE; K capitulation row(s) in short_bursts_roc_warnings.csv, E episode row(s) in short_bursts_events.csv.`
+
+## Row text (status_mapping.py)
+`Oversold {glyph} ({deep|shallow}[, capitulation]) Turn {glyph} ({detail}) | Conviction: X`; bracket and grade on Qualified/Developing only; the tier letter, QQQ, K values, target and burst low never appear. Where the note contradicted itself (fixtures 21 and 25 say the row shows `QQQ unknown` / `Tier A, capitulation`; the UI section and fixtures 26 and 41 say it never shows QQQ or Tier) the UI section won, per Satwik: the unknown regime shows only in the header (`QQQ regime unknown`). Pins: as in MC (pin control on Qualified and Developing rows; a pinned name that turns Monitored stays on the wall and in its Monitored list), stored under the `short_bursts` key.
+
+## Defaults I chose where the note was silent
+- `capitulation_in_window` for an unfired episode counts through the end of the window (arm day + 3), not "today" once the window is over.
+- Events after a flag's board life still count while the episode is live (the state table's `(f, t]`): a target hit on the session the flag lapses, or later, shows COMPLETED, not LAPSED.
+- A newer arm day (after 5 quiet sessions) replaces an older episode that is still on the board; the older one stops being tracked (its events row is closed as above).
+- `state NONE` (not EXPIRED) once an episode is no longer live and L1 fails today; fixture 3's "EXPIRED on s+4 and later" is read as the live span of 8 sessions.
+- Header regime = the reading carried by the rows of the newest evaluated session in the watchlist's results.
+- Regime on a session QQQ has no bar for is unknown (not carried forward).
+
+## Not run
+No acceptance replay on real prices (no key, no CSVs); the QQQ fetch has never run against live Tiingo (tests stub it). The first live night will show whether the extra call fits the hourly Tiingo budget alongside 45 price fetches.

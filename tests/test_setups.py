@@ -24,10 +24,11 @@ from src.setups.momentum_continuation.rules_engine import (
 from src.status_groups import GROUP_DEVELOPING, GROUP_OTHER, GROUP_QUALIFIED
 
 
-def test_registry_lists_momentum_continuation():
+def test_registry_lists_momentum_continuation_then_short_bursts():
     setups = list_setups()
-    assert [s.id for s in setups] == ["momentum_continuation"]
-    assert setups[0].label == "Momentum Continuation"
+    assert [s.id for s in setups] == ["momentum_continuation", "short_bursts"]
+    assert [s.label for s in setups] == ["Momentum Continuation", "Short Bursts"]
+    assert setups[0].after_batch is None  # MC has no side work; only Short Bursts does
 
 
 def test_get_setup_returns_the_same_registered_instance():

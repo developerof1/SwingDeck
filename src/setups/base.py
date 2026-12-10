@@ -42,3 +42,15 @@ class Setup:
     # Defaulted so a setup with no such badges doesn't need to implement this at all (no
     # registered setup uses it today). A setup that does supplies its own CSS in app.py.
     badge_for: Callable[[dict], list[tuple[str, str]]] = lambda result: []
+    # (this batch's serialized rows by ticker, results dir) -> None. Optional per-batch side
+    # work that isn't row data (a summary line, a side file); scripts/refresh_job.py calls it
+    # once per scheduled batch, after the results merge, with only the tickers this setup
+    # evaluated. A failure inside it is reported and never stops the batch. Not run by the
+    # TICKERS_OVERRIDE debug path, which writes nothing. Momentum Continuation has none.
+    after_batch: Callable[[dict[str, dict], str], None] | None = None
+    # Dashboard hooks, both optional (Momentum Continuation uses neither). header_for: one setup's
+    # whole results block for a watchlist -> a single plain-text line shown once above that setup's
+    # section, or None for nothing. sort_key_for: serialized row -> a sort key for ordering the rows
+    # inside each section (Qualified / Developing / Monitored); None keeps the stored order.
+    header_for: Callable[[dict], str | None] = lambda setup_data: None
+    sort_key_for: Callable[[dict], Any] | None = None

@@ -411,6 +411,20 @@ def _by_setup_rows_and_errors(
     return by_setup_results, by_setup_errors
 
 
+def run_after_batch_hooks(evaluations: dict[str, dict]) -> None:
+    """Calls each registered setup's optional after_batch hook with the serialized rows it
+    produced for this batch's tickers. A hook that raises is reported and skipped: it is side
+    work, never a reason to lose the batch or its queue progress."""
+    for setup in list_setups():
+        if setup.after_batch is None:
+            continue
+        rows = {t: ev["by_setup"][setup.id] for t, ev in evaluations.items() if setup.id in ev["by_setup"]}
+        try:
+            setup.after_batch(rows, RESULTS_DIR)
+        except Exception as exc:  # noqa: BLE001 - one setup's side output must not break the batch
+            print(f"  ERROR [{setup.id}] after_batch hook failed: {exc}")
+
+
 def prune_results_to_watchlist(watchlist_id: str, current_tickers: set[str]) -> None:
     """Drops result and error rows for tickers no longer in the watchlist. The merge above only
     ever adds or updates rows, so without this a ticker removed from watchlists/<id>.json would
@@ -506,6 +520,8 @@ def run_scheduled_batch(watchlists: list[dict], all_tickers: set[str], start_dat
             continue  # this watchlist has none of tonight's current batch
         by_setup_results, by_setup_errors = _by_setup_rows_and_errors(entries, evaluations, errors)
         merge_watchlist_results(watchlist["id"], by_setup_results, by_setup_errors)
+
+    run_after_batch_hooks(evaluations)
 
     queue["remaining"] = [t for t in queue["remaining"] if t not in batch_set or t in rate_limited]
     save_queue(queue)

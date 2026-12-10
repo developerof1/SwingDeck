@@ -5,11 +5,12 @@ serialize, reason_for, and a module-level SETUP built from them), then append th
 to REGISTRY below - no change needed anywhere else.
 """
 
-from src.setups import momentum_continuation
+from src.setups import momentum_continuation, short_bursts
 from src.setups.base import Setup
 
 REGISTRY: list[Setup] = [
     momentum_continuation.SETUP,
+    short_bursts.SETUP,
 ]
 
 _ids = [setup.id for setup in REGISTRY]
