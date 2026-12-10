@@ -1,7 +1,7 @@
 {
   "setups": {
     "momentum_continuation": {
-      "generated_at": "2026-12-10T03:57+00:00",
+      "generated_at": "2026-12-10T05:26+00:00",
       "evaluated_session": "2026-12-09",
       "results": [
         {
@@ -9183,7 +9183,7 @@
           "macd_turning": null,
           "diagnostics": {
             "close": 14.2,
-            "atr_14": 1.234504890154656,
+            "atr_14": 1.2345048901546556,
             "l1_slope_pass": false,
             "l1_r2_pass": false,
             "l1_mroll": false,
@@ -9208,13 +9208,13 @@
             "pb_ref_high": 29.67,
             "pb_dip": true,
             "pb_active": true,
-            "pb_depth_atr": 12.531339586724485,
+            "pb_depth_atr": 12.531339586724489,
             "sup_n_valid_zones": 3,
             "sup_at_support": true,
             "sup_zone_bottom": 13.151373777461338,
             "sup_zone_top": 14.048626222538664,
             "sup_zone_touches": 2,
-            "sup_cancel_level": 11.91686888730668,
+            "sup_cancel_level": 11.916868887306682,
             "sup_broken": false,
             "l3_eval": false,
             "l3_tier": null,
@@ -12549,10 +12549,10 @@
             "mo_computable": true,
             "l3_mo_ok": true,
             "l3_score": null,
-            "d_K": 50.465549348231065,
-            "d_D": 46.99809834284172,
-            "d_K_prev": 48.77113184266495,
-            "d_D_prev": 45.00917439546882,
+            "d_K": 50.46554934823107,
+            "d_D": 46.99809834284175,
+            "d_K_prev": 48.771131842664964,
+            "d_D_prev": 45.00917439546885,
             "d_cross_up": false
           }
         },
@@ -14909,7 +14909,7 @@
             "mo_computable": true,
             "l3_mo_ok": true,
             "l3_score": null,
-            "d_K": 83.59699901908715,
+            "d_K": 83.59699901908714,
             "d_D": 82.0624976285742,
             "d_K_prev": 84.47048132594334,
             "d_D_prev": 80.16087953542244,
