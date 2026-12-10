@@ -517,10 +517,23 @@ def test_38_dashboard_sections_follow_the_sort_order_and_show_the_header_once(tm
     at, _ = run_dashboard(tmp_path, monkeypatch, sb_rows)
     assert ticker_order(at) == [t[2], t[1], t[0], t[4], t[6], t[5], t[3]]
     html = page_html(at)
-    assert html.count("QQQ 3.1% below its 21-day average - weak") == 1  # once, above the accordion
+    assert html.count("QQQ 3.1% below its 21-day average - weak") == 1  # once, inside the open accordion
+    # ...after Short Bursts' own header (section titles are markdown, so only the html elements are ordered here).
+    assert html.index("Short Bursts") < html.index("QQQ 3.1% below")
     assert "3 Qualified" in html and "4 Developing" in html and "0 Monitored" in html
     # The Short Bursts section comes after Momentum Continuation's.
     assert html.index("Momentum Continuation") < html.index("Short Bursts")
+
+
+def test_regime_line_belongs_to_the_open_accordion(tmp_path, monkeypatch):
+    t = watchlist_tickers()
+    sb_rows = [stored_row(t[0], STATUS_QUALIFIED, L2_CONFIRMED, "High", sessions_since_fire=0, arm_tier="A", arm_date="d")]
+    at, _ = run_dashboard(tmp_path, monkeypatch, sb_rows)
+    assert "QQQ 3.1% below its 21-day average - weak" in page_html(at)
+    at.button(key=f"sd_setup_toggle_{WATCHLIST}_{SB}").click().run()  # collapse Short Bursts
+    assert not at.exception, [e.value for e in at.exception]
+    assert "QQQ 3.1% below its 21-day average" not in page_html(at)  # the line collapses with the accordion
+    assert "Momentum Continuation" in page_html(at)  # MC's header is unaffected
 
 
 def test_dashboard_monitored_rows_and_unknown_regime(tmp_path, monkeypatch):

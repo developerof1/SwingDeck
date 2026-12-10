@@ -201,7 +201,7 @@ div[data-testid="stMarkdownContainer"] .sd-row * {
 .sd-check-armed {
     color: rgba(245, 158, 11, 0.8) !important;
 }
-/* One plain line above a setup's accordion (Short Bursts' QQQ regime); muted like the row text. */
+/* One plain line at the top of a setup's open accordion (Short Bursts' QQQ regime); muted like the row text. */
 .sd-setup-note {
     color: rgba(250, 250, 250, 0.6) !important;
     font-size: 0.85rem;
@@ -267,6 +267,15 @@ div[class*="st-key-sd_setup_header_"] {
     background: rgba(255, 255, 255, 0.02);
     padding: 0.9rem 1.1rem;
     margin-bottom: 1rem;
+}
+.sd-setup-header-closed {
+    margin-bottom: 0;
+}
+/* Accordions are one stack: a setup block sitting right under a collapsed one is pulled up against
+   it (cancels most of the page's 1rem flex gap). Under an open one it keeps the normal gap so the
+   open body's last row/toggle doesn't crowd the next header. */
+div[class*="st-key-sd_setup_block_tight_"] {
+    margin-top: -0.75rem;
 }
 .sd-setup-header-left {
     display: flex;
@@ -718,12 +727,11 @@ def render_setup_accordion(setup: Setup, setup_data: dict, watchlist_id: str, st
     is_open = st.session_state[open_key]
 
     chevron_class = "sd-setup-chevron sd-setup-chevron-open" if is_open else "sd-setup-chevron"
-    note = setup.header_for(setup_data)
-    if note:
-        st.html(f'<div class="sd-setup-note">{note}</div>')
+    # A closed header has no body under it, so it drops its bottom margin and the next accordion sits right below.
+    header_class = "sd-setup-header" if is_open else "sd-setup-header sd-setup-header-closed"
     with st.container(key=f"sd_setup_header_{watchlist_id}_{setup.id}"):
         st.html(
-            '<div class="sd-setup-header">'
+            f'<div class="{header_class}">'
             '<div class="sd-setup-header-left">'
             f'<span class="{chevron_class}">▶</span>'
             f'<span class="sd-setup-title">{setup.label}</span>'
@@ -748,6 +756,11 @@ def render_setup_accordion(setup: Setup, setup_data: dict, watchlist_id: str, st
 
     if not is_open:
         return
+
+    # Setup-specific context line (Short Bursts' QQQ regime) sits inside the open accordion, at the top.
+    note = setup.header_for(setup_data)
+    if note:
+        st.html(f'<div class="sd-setup-note">{note}</div>')
 
     render_section("Qualified", qualified_rows, "No qualified stocks in this scan.", setup, stale_tickers)
     render_section(
@@ -1028,8 +1041,13 @@ def main() -> None:
         st.caption(f"Pins unavailable: {st.session_state[PINS_LOAD_ERROR_KEY]}")
 
     st.divider()
+    previous_collapsed = False
     for setup in list_setups():
-        render_setup_accordion(setup, setups_doc.get(setup.id, {}), selected_watchlist_id, pending_tickers)
+        # "tight" = the setup above is collapsed, so this block hugs it (see .sd-setup-header-closed CSS).
+        block_key = f"sd_setup_block_{'tight_' if previous_collapsed else ''}{setup.id}"
+        with st.container(key=block_key):
+            render_setup_accordion(setup, setups_doc.get(setup.id, {}), selected_watchlist_id, pending_tickers)
+        previous_collapsed = not st.session_state.get(f"setup_open_{selected_watchlist_id}_{setup.id}", False)
 
 
 main()
