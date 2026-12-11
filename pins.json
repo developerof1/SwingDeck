@@ -1,11 +1,4 @@
 {
   "schema": 1,
-  "pins": [
-    {
-      "setup": "momentum_continuation",
-      "ticker": "XYZ",
-      "pinned_at": "2026-12-09T02:22Z",
-      "pinned_group": "qualified"
-    }
-  ]
+  "pins": []
 }
