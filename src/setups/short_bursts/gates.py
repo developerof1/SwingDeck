@@ -40,15 +40,22 @@ SB_TIER_A_BELOW_EMA21_PCT = 8.0  # tier A: at least this far below EMA21, or cap
 SB_EMA_SPANS = (21, 50, 200)
 SB_ATR_N = 14
 
-# L2 confirmation, combine and the row lifecycle (change note 2026-12-09, "L2 / combine / UI")
-SB_L2_WINDOW_SESSIONS = 3  # the window runs from the arm day through arm day + this many sessions
-SB_L2_QUIET_SESSIONS = 5  # an arm day needs L1 absent on each of this many sessions before it
-SB_L2_LOOKBACK_SESSIONS = 15  # L1 is recomputed as of this many latest sessions (no look-ahead)
+# L2 confirmation: seller exhaustion (change note 2026-12-10, "L2 seller-exhaustion revision")
+SB_K_RISE_MIN_PTS = 1.0  # a fire needs daily K up at least this many points on the session (inclusive)
+SB_DECISIVE_LOW_ATR = 0.25  # a low is "decisive" when it undercuts the prior low by MORE than this many ATRs
+SB_PRIOR_LOW_SESSIONS = 20  # the prior low is the lowest Low of this many sessions before the one judged
+SB_EXH_LOOKBACK_SESSIONS = 3  # no decisive low on any of this many sessions, today included
+SB_FLOOR_LEVEL = 20  # K and D both strictly below this on the fire day = a floor hook (graded Developing)
+SB_BURST_LOW_LOOKBACK_SESSIONS = 5  # burst low: lowest Low of this many sessions up to the fire day
+SB_L2_QUIET_SESSIONS = 5  # sessions without an L1 pass that end an unfired episode and allow a new arm day
+SB_L2_LOOKBACK_SESSIONS = 60  # L1 is recomputed as of this many latest sessions (no look-ahead)
+
+# Row lifecycle
 SB_TARGET_PCT = 5.0  # the target is the confirm close plus this many percent
 SB_ROW_VALID_SESSIONS = 5  # a flag stays on the board this many sessions after the fire day
-SB_PRICE_TOLERANCE = 1e-9  # so a High exactly at the target / a Close exactly at the burst low
-# lands on the right side of the boundary despite float rounding
-assert SB_L2_LOOKBACK_SESSIONS >= SB_L2_WINDOW_SESSIONS + SB_ROW_VALID_SESSIONS + SB_L2_QUIET_SESSIONS + 1
+SB_TERMINAL_DISPLAY_SESSIONS = 3  # then its end state stays visible for this many more
+SB_PRICE_TOLERANCE = 1e-9  # so a value exactly on a boundary lands on the right side despite float rounding
+assert SB_L2_LOOKBACK_SESSIONS >= SB_ROW_VALID_SESSIONS + SB_TERMINAL_DISPLAY_SESSIONS + SB_L2_QUIET_SESSIONS + 1
 
 # Market regime (one market-wide input to combine): QQQ at least this many percent below its EMA21
 SB_REGIME_SYMBOL = "QQQ"
@@ -171,12 +178,21 @@ HISTORY_COLUMNS = (
 _HISTORY_SOURCES = ("sb_wk_bars", "sb_wk_d", "sb_atr_pct", "sb_below_ema21_pct", "sb_roc_pct", "sb_k")
 
 
+def prior_low(low: pd.Series) -> pd.Series:
+    """For each session, the lowest Low of the SB_PRIOR_LOW_SESSIONS sessions before it - the session
+    itself excluded. NaN until that many earlier sessions exist."""
+    return low.shift(1).rolling(SB_PRIOR_LOW_SESSIONS).min()
+
+
 def add_short_bursts_history(df: pd.DataFrame, now: datetime | None = None) -> pd.DataFrame:
     """add_short_bursts_indicators plus, on each of the last SB_L2_LOOKBACK_SESSIONS rows, the L1
     inputs (sb_h_*) exactly as that session's own run would have seen them: the bars up to that
     session only, the last week counted only if it was complete by then. Nothing after a session
     leaks into its values, so an arm day is never moved back by later data. Earlier rows hold NaN.
-    Everything else in the frame is the L1 output, unchanged."""
+
+    Also adds L2's own inputs on every row: daily sb_d, sb_atr (Wilder ATR14, in price) and
+    sb_prior_low. All three only ever read a row and the rows before it. Everything else in the frame
+    is the L1 output, unchanged."""
     now = now or now_et()
     out = add_short_bursts_indicators(df, now)
     if out.empty:
@@ -199,20 +215,7 @@ def add_short_bursts_history(df: pd.DataFrame, now: datetime | None = None) -> p
             history[name][i] = float("nan") if value is None else value
     for name, values in history.items():
         out[name] = pd.Series(values, index=out.index, dtype="float64")
-    return out
-    n = len(out)
-    first = max(0, n - SB_L2_LOOKBACK_SESSIONS)
-    base = out[[c for c in out.columns if not c.startswith("sb_")]]
-    last_date = _naive_dates(out["date"]).iloc[-1]
-    # A clock two days past the newest bar, so every row of a prefix counts as a finished session.
-    later = datetime(last_date.year, last_date.month, last_date.day, 12, tzinfo=ZoneInfo(SB_MARKET_TZ)) + timedelta(days=2)
-    history = {name: [float("nan")] * n for name in HISTORY_COLUMNS}
-    for i in range(first, n):
-        # The newest session is the L1 output itself; an older one is recomputed on its prefix.
-        asof = out.iloc[-1] if i == n - 1 else add_short_bursts_indicators(base.iloc[: i + 1], later).iloc[-1]
-        for name, source in zip(HISTORY_COLUMNS, _HISTORY_SOURCES):
-            value = asof[source]
-            history[name][i] = float("nan") if value is None else value
-    for name, values in history.items():
-        out[name] = pd.Series(values, index=out.index, dtype="float64")
+    out["sb_d"] = stochastic(out, *SB_STOCH)[1]
+    out["sb_atr"] = atr(out, SB_ATR_N)
+    out["sb_prior_low"] = prior_low(out["low"])
     return out

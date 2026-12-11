@@ -1,6 +1,7 @@
 """Short Bursts, wrapped behind the Setup interface (src/setups/base.py). Long side, ultra-short holds
 (days): L1 the gate (docs/Short_Bursts_L1_Spec.md, change note R1), L2 the confirmation, combine
-(conviction, status) and the row lifecycle (docs/Short_Bursts_L2_Combine_UI_ChangeNote_2026-12-09.md).
+(conviction, status) and the row lifecycle (docs/Short_Bursts_L2_Combine_UI_ChangeNote_2026-12-09.md,
+revised by docs/Short_Bursts_L2_Exhaustion_ChangeNote_2026-12-10.md).
 
 Independent of Momentum Continuation: no import from that package, no shared columns, rows or
 config. The chain is L1 gate -> L2 confirmation -> combine -> row lifecycle; the QQQ regime is one

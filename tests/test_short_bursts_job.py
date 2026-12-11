@@ -33,11 +33,14 @@ END = "2026-11-27"  # a Friday, long before any real "now" the test can run at
 # ticker -> (sessions of history, kind). BROKEN's fetch fails.
 FIXTURE = {
     "DOWN": (400, "down"), "UP": (400, "up"), "CRASH": (400, "crash"), "SHORT": (90, "down"), "NEW": (3, "up"),
-    # A name that has just dropped (L1 passes, waiting for K to turn) and one that dropped and ticked up.
-    "ARM": (400, "armed"), "CONF": (400, "confirmed"),
+    # A name that dropped and is basing (armed, waiting for K to turn), one that then ticked up while
+    # K and D were still on the floor (a floor hook), and one that turned with K or D off the floor.
+    "ARM": (400, "armed"), "HOOK": (400, "hook"), "CONF": (400, "confirmed"),
 }
 # kind -> (random-walk seed, factors applied to the tail: the last session, then the last two, ...)
-TAILS = {"armed": (9, [0.9]), "confirmed": (32, [0.88, 1.02])}
+TAILS = {
+    "armed": (3, [0.9, 1.0, 1.0, 1.0]), "hook": (3, [0.9, 1.0, 1.0, 1.04]), "confirmed": (11, [0.92, 1.01, 1.0, 1.04]),
+}
 
 
 def _closes(kind: str, sessions: int, seed: int) -> np.ndarray:
@@ -126,13 +129,17 @@ def test_job_writes_a_short_bursts_block_beside_momentum_continuation(job):
     # status / L2 state / conviction per fixture name (QQQ is weak on every fixture session)
     assert {t: (r["status"], r["l2_state"], r["conviction"]) for t, r in rows.items()} == {
         "DOWN": ("MONITORED", "EXPIRED", None), "UP": ("MONITORED", "NONE", None),
-        "CRASH": ("MONITORED", "EXPIRED", None), "SHORT": ("MONITORED", "NOT_EVALUABLE", None),
-        "NEW": ("MONITORED", "NOT_EVALUABLE", None), "ARM": ("DEVELOPING", "ARMED", "Moderate"),
-        "CONF": ("QUALIFIED", "CONFIRMED", "Moderate"),
+        "CRASH": ("MONITORED", "ARMED", "High"), "SHORT": ("MONITORED", "NOT_EVALUABLE", None),
+        "NEW": ("MONITORED", "NOT_EVALUABLE", None), "ARM": ("DEVELOPING", "ARMED", "High"),
+        "HOOK": ("DEVELOPING", "CONFIRMED", "High"), "CONF": ("QUALIFIED", "CONFIRMED", "High"),
     }
-    # (ARM armed on 11-24; Thanksgiving, 11-26, is not a session, so 11-27 is its second session: 1 day left)
-    assert rows["CONF"]["diagnostics"]["sb_qqq_weak"] is True and rows["CONF"]["diagnostics"]["sb_fire_date"] == END
-    assert rows["ARM"]["diagnostics"]["sb_days_left"] == 1 and rows["ARM"]["diagnostics"]["sb_arm_tier"] == "B"
+    conf, hook, arm, crash = (rows[t]["diagnostics"] for t in ("CONF", "HOOK", "ARM", "CRASH"))
+    assert (conf["sb_qqq_weak"], conf["sb_fire_date"], conf["sb_floor_hook"], conf["sb_sessions_arm_to_fire"]) == (True, END, False, 16)
+    assert (hook["sb_floor_hook"], hook["sb_fire_date"]) == (True, END) and hook["sb_k_rise_pts_at_fire"] >= 1.0
+    assert (arm["sb_arm_age"], arm["sb_arm_tier"], arm["sb_fresh_low_today"], arm["sb_l1_pass_today"]) == (10, "B", False, True)
+    assert (crash["sb_fresh_low_today"], crash["sb_l1_pass_today"]) == (True, True)  # still falling
+    for row in rows.values():
+        assert not {"sb_window_day_of_fire", "sb_days_left"} & set(row["diagnostics"])
     assert rows["DOWN"]["l1_state"] == "PASS" and rows["UP"]["l1_state"] == "FAIL"
     assert rows["SHORT"]["l1_state"] == "NOT_EVALUABLE" and rows["NEW"]["l1_state"] == "NOT_EVALUABLE"
     assert rows["CRASH"]["capitulation"] is True and rows["CRASH"]["flags"] == ["CAPITULATION"]
@@ -159,32 +166,32 @@ def test_job_writes_the_roc_warnings_file_and_the_summary_line(job):
     with open(results_dir / roc_warnings.ROC_WARNINGS_FILENAME, newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     # final_status is filled now that combine exists.
-    assert [(r["ticker"], r["date"], r["final_status"]) for r in rows] == [
-        ("ARM", END, "DEVELOPING"), ("CRASH", END, "MONITORED"),
-    ]
+    assert [(r["ticker"], r["date"], r["final_status"]) for r in rows] == [("CRASH", END, "MONITORED")]
     assert list(rows[0]) == ["ticker", "date", "roc_pct", "l1_result", "final_status", "capitulation", "stretch_tier"]
-    crash = rows[1]
+    crash = rows[0]
     assert crash["l1_result"] == "PASS" and float(crash["roc_pct"]) == pytest.approx(-20.0, abs=1.0)
     assert (crash["capitulation"], crash["stretch_tier"]) == ("true", "A")
     # One summary line for the run, with the counts (SHORT and NEW are the NOT_EVALUABLE ones).
-    assert out.count("[short_bursts] 7 ticker(s)") == 1
-    assert "7 ticker(s) in this batch: 1 Qualified, 1 Developing, 5 Monitored, 2 NOT_EVALUABLE;" in out
-    assert "2 capitulation row(s) in short_bursts_roc_warnings.csv, 3 episode row(s) in short_bursts_events.csv." in out
+    assert out.count("[short_bursts] 8 ticker(s)") == 1
+    assert "8 ticker(s) in this batch: 1 Qualified, 2 Developing, 5 Monitored, 2 NOT_EVALUABLE;" in out
+    assert "1 capitulation row(s) in short_bursts_roc_warnings.csv, 4 episode row(s) in short_bursts_events.csv." in out
 
 
 def test_job_writes_the_events_file_one_row_per_episode(job):
     results_dir, _tmp, _out = job
     with open(results_dir / events.EVENTS_FILENAME, newline="", encoding="utf-8") as f:
         rows = {r["ticker"]: r for r in csv.DictReader(f)}
-    assert set(rows) == {"CRASH", "CONF", "ARM"}  # names that never armed have no episode
+    assert set(rows) == {"CRASH", "CONF", "ARM", "HOOK"}  # names with no live episode have no row yet
     assert list(rows["ARM"]) == list(events.FIELDS)
     assert (rows["ARM"]["l2_state"], rows["ARM"]["status"], rows["ARM"]["fire_date"], rows["ARM"]["end_date"]) == (
         "ARMED", "DEVELOPING", "", ""
     )
-    assert (rows["CONF"]["l2_state"], rows["CONF"]["fire_date"], rows["CONF"]["window_day_of_fire"], rows["CONF"]["qqq_weak"]) == (
-        "CONFIRMED", END, "3", "true"
+    conf, hook = rows["CONF"], rows["HOOK"]
+    assert (conf["l2_state"], conf["fire_date"], conf["sessions_arm_to_fire"], conf["floor_hook"], conf["qqq_weak"]) == (
+        "CONFIRMED", END, "16", "false", "true"
     )
-    assert (rows["CRASH"]["l2_state"], rows["CRASH"]["end_date"]) == ("EXPIRED", END)
+    assert (hook["status"], hook["floor_hook"]) == ("DEVELOPING", "true") and float(hook["k_rise_pts_at_fire"]) >= 1.0
+    assert (rows["CRASH"]["l2_state"], rows["CRASH"]["status"]) == ("ARMED", "MONITORED")
 
 
 def test_job_fetches_qqq_once_for_the_whole_run(tmp_path, monkeypatch):
@@ -279,11 +286,12 @@ def test_dashboard_renders_short_bursts_rows_without_error(job, tmp_path, monkey
     assert not at.exception, [e.value for e in at.exception]
 
     html = "\n".join(str(h.value) for h in at.html)
-    assert "Short Bursts" in html and "1 Qualified" in html and "1 Developing" in html and "5 Monitored" in html
+    assert "Short Bursts" in html and "1 Qualified" in html and "2 Developing" in html and "5 Monitored" in html
     text = _text(html)
-    assert "Turn ✓ (K up today, 5d left) | Conviction: Moderate" in text  # CONF, Qualified
-    assert "Turn ↗ (waiting, 1d left) | Conviction: Moderate" in text  # ARM, Developing
-    assert "Oversold ✓ Turn ✕ (window ended)" in text  # DOWN and CRASH
+    assert text.count("Turn ✓ (K up today, 5d left) | Conviction: High") == 2  # CONF Qualified, HOOK Developing
+    assert "Turn ↗ (waiting, armed 10d ago) | Conviction: High" in text  # ARM, Developing
+    assert "Oversold ✓ Turn – (still falling)" in text  # CRASH
+    assert "Oversold ✓ Turn ✕ (signal over)" in text  # DOWN
     assert "Oversold ✕ Turn –" in text  # UP
     assert "Oversold (not enough history yet) Turn –" in text  # SHORT and NEW
     assert "QQQ" in text and "below its 21-day average - weak" in text  # the regime header, once

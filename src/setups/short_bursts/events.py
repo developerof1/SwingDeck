@@ -1,18 +1,20 @@
 """results/short_bursts_events.csv - one row per episode (ticker + arm date), updated in place as the
-episode moves (ARMED -> CONFIRMED -> COMPLETED / INVALIDATED / LAPSED, or ARMED -> EXPIRED). It is a
-plain file, not an append-only log, and carries no rule_version: the purpose is to let a person review
-live cases against it and revise the thresholds (change note 2026-12-09, "Files and logging").
+episode moves (ARMED -> CONFIRMED -> COMPLETED / INVALIDATED / LAPSED, or ARMED -> ended unfired,
+written as NONE). It is a plain file, not an append-only log, and carries no rule_version: the
+purpose is to let a person review live cases against it and revise the thresholds.
 
-Columns: ticker, arm_date, arm_tier, fire_date, window_day_of_fire, capitulation_in_window,
-qqq_weak (the regime the conviction was graded on, so only once the name has fired), conviction,
-l2_state and status (the latest), end_date (the session the episode ended; blank while it is
-running) and sessions_fire_to_end.
+Columns: ticker, arm_date, arm_tier, fire_date, sessions_arm_to_fire, floor_hook,
+k_rise_pts_at_fire, capitulation_in_window, qqq_weak (the regime the conviction was graded on, so
+only once the name has fired), conviction, l2_state and status (the latest), end_date (the session
+the episode ended; blank while it is running) and sessions_fire_to_end. A file written before the
+2026-12-10 change is read as it is: its window_day_of_fire is the same quantity as
+sessions_arm_to_fire and is carried over, and the two new columns stay blank.
 
 Rows are only touched while their episode is live (the row's own diagnostics carry the arm date).
-A running row whose episode is no longer the ticker's live one has aged out between two runs: it is
-closed - LAPSED if it had fired, EXPIRED if not - with the end date counted on the NYSE calendar from
-the fire (or arm) date. It has to be CSV, not JSON: refresh_job.load_prior_names reads every
-results/*.json and expects the results layout.
+A running row whose episode is no longer the ticker's live one has ended between two runs: it is
+closed - LAPSED if it had fired (end date counted on the NYSE calendar from the fire date), otherwise
+NONE on the session L2 says the unfired episode ended. It has to be CSV, not JSON:
+refresh_job.load_prior_names reads every results/*.json and expects the results layout.
 """
 
 import csv
@@ -21,14 +23,16 @@ from datetime import date, timedelta
 
 from src.nyse_calendar import is_trading_day
 from src.setups.short_bursts.combine import STATUS_MONITORED
-from src.setups.short_bursts.gates import SB_L2_WINDOW_SESSIONS, SB_ROW_VALID_SESSIONS
-from src.setups.short_bursts.l2 import L2_EXPIRED, L2_LAPSED
+from src.setups.short_bursts.gates import SB_ROW_VALID_SESSIONS
+from src.setups.short_bursts.l2 import L2_LAPSED, L2_NONE
 
 EVENTS_FILENAME = "short_bursts_events.csv"
 FIELDS = (
-    "ticker", "arm_date", "arm_tier", "fire_date", "window_day_of_fire", "capitulation_in_window",
-    "qqq_weak", "conviction", "l2_state", "status", "end_date", "sessions_fire_to_end",
+    "ticker", "arm_date", "arm_tier", "fire_date", "sessions_arm_to_fire", "floor_hook",
+    "k_rise_pts_at_fire", "capitulation_in_window", "qqq_weak", "conviction", "l2_state", "status",
+    "end_date", "sessions_fire_to_end",
 )
+_RENAMED = {"sessions_arm_to_fire": "window_day_of_fire"}  # column -> its name before 2026-12-10
 
 
 def _text(value) -> str:
@@ -44,7 +48,9 @@ def _read(path: str) -> dict[tuple[str, str], dict]:
         return {}
     with open(path, newline="", encoding="utf-8") as f:
         return {
-            (row["ticker"], row["arm_date"]): {name: row.get(name) or "" for name in FIELDS}
+            (row["ticker"], row["arm_date"]): {
+                name: row.get(name) or row.get(_RENAMED.get(name, name)) or "" for name in FIELDS
+            }
             for row in csv.DictReader(f)
             if row.get("ticker") and row.get("arm_date")
         }
@@ -79,7 +85,9 @@ def _episode_row(ticker: str, row: dict) -> dict:
         "arm_date": _text(log.get("sb_arm_date")),
         "arm_tier": _text(log.get("sb_arm_tier")),
         "fire_date": _text(log.get("sb_fire_date")),
-        "window_day_of_fire": _text(log.get("sb_window_day_of_fire")),
+        "sessions_arm_to_fire": _text(log.get("sb_sessions_arm_to_fire")),
+        "floor_hook": _text(log.get("sb_floor_hook")),
+        "k_rise_pts_at_fire": "" if log.get("sb_k_rise_pts_at_fire") is None else f"{log['sb_k_rise_pts_at_fire']:.2f}",
         "capitulation_in_window": _text(log.get("sb_capitulation_in_window")),
         "qqq_weak": _text(log.get("sb_qqq_weak")) if fired else "",
         "conviction": _text(log.get("sb_conviction")),
@@ -90,9 +98,10 @@ def _episode_row(ticker: str, row: dict) -> dict:
     }
 
 
-def _aged_out(stored: dict) -> dict:
-    """A running episode that the latest run no longer sees as live: its board life or window is
-    over. The end is counted from the fire day (LAPSED) or the arm day (EXPIRED)."""
+def _closed(stored: dict, row: dict) -> dict:
+    """A running episode that this run no longer sees as live. Fired: it lapsed, counted from the
+    fire day. Unfired: it ended on the session L2 reports for it; if L2 no longer reaches back to
+    it (many missed runs), on the session of this run."""
     closed = dict(stored)
     if stored["fire_date"]:
         closed.update(
@@ -100,7 +109,9 @@ def _aged_out(stored: dict) -> dict:
             sessions_fire_to_end=str(SB_ROW_VALID_SESSIONS + 1),
         )
     else:
-        closed.update(l2_state=L2_EXPIRED, end_date=_add_sessions(stored["arm_date"], SB_L2_WINDOW_SESSIONS + 1))
+        log = row.get("diagnostics") or {}
+        known = log.get("sb_unfired_arm_date") == stored["arm_date"]
+        closed.update(l2_state=L2_NONE, end_date=log["sb_unfired_end_date"] if known else row["evaluated_session"])
     closed["status"] = STATUS_MONITORED
     return closed
 
@@ -117,7 +128,7 @@ def update_events(rows: dict[str, dict], results_dir: str) -> int:
         arm = (row.get("diagnostics") or {}).get("sb_arm_date")
         for key, old in stored.items():  # this ticker's running episodes that are no longer live
             if key[0] == ticker and not old["end_date"] and key[1] != arm:
-                current[key] = _aged_out(old)
+                current[key] = _closed(old, row)
         if arm:
             current[(ticker, arm)] = _episode_row(ticker, row)
     if current != stored:

@@ -147,3 +147,38 @@ Row level: `status, ui_group, evaluated_session, l1_state, l2_state, conviction,
 
 ## Not run
 No acceptance replay on real prices (no key, no CSVs); the QQQ fetch has never run against live Tiingo (tests stub it). The first live night will show whether the extra call fits the hourly Tiingo budget alongside 45 price fetches.
+
+---
+
+# L2 seller-exhaustion revision as built (2026-12-10)
+
+Change note: `Short_Bursts_L2_Exhaustion_ChangeNote_2026-12-10.md` (same folder). It replaces the L2 trigger and episode rules, the burst low, conviction, the status mapping and the row text that depends on them, including everything in the section above that describes those. L1 R1, the QQQ regime, the row lifecycle (apart from the burst low), the regime header, pins and the dashboard layout are unchanged.
+
+## Rules, as built
+- **Fire:** first session on or after the arm day where L1 passes, `K[j] - K[j-1] >= 1.0`, and no decisive new low on `j-2..j`. No time window. One fire per episode.
+- **Decisive low:** `(prior_low20 - Low) / ATR14 > 0.25`, strictly; `prior_low20` is the lowest Low of the 20 sessions before that one.
+- **Unfired episode:** live until the 5th consecutive session without an L1 pass, then NONE. **Fired episode:** live through `f + 8` (5 on the board, 3 more showing how it ended).
+- **Burst low:** lowest Low of `max(s, f-4)..f`.
+- **Floor hook:** K and D both under 20 on the fire day; fixed there.
+- **Conviction:** High if QQQ weak, else Moderate (unknown included). Today's regime while ARMED, the fire day's once fired.
+- **Status:** Qualified = CONFIRMED without a floor hook. Developing = CONFIRMED with one, or ARMED with L1 passing today and no fresh decisive low. Everything else Monitored.
+
+## Config (top of `gates.py`)
+New: `SB_K_RISE_MIN_PTS` 1.0, `SB_DECISIVE_LOW_ATR` 0.25, `SB_PRIOR_LOW_SESSIONS` 20, `SB_EXH_LOOKBACK_SESSIONS` 3, `SB_FLOOR_LEVEL` 20, `SB_BURST_LOW_LOOKBACK_SESSIONS` 5, `SB_TERMINAL_DISPLAY_SESSIONS` 3. Changed: `SB_L2_LOOKBACK_SESSIONS` 15 to 60 (about 0.9 s per ticker). Removed: `SB_L2_WINDOW_SESSIONS`.
+
+## Logged fields
+Added to `diagnostics`: `sb_sessions_arm_to_fire`, `sb_arm_age` (ARMED only), `sb_k_rise_pts_at_fire`, `sb_floor_hook`, `sb_fresh_low_today`, `sb_l1_pass_today`, and two the note did not list, `sb_unfired_arm_date` / `sb_unfired_end_date` (the latest episode that ended without firing, so the events file can close its row). Removed: `sb_window_day_of_fire`, `sb_days_left`.
+
+`short_bursts_events.csv` columns: `ticker, arm_date, arm_tier, fire_date, sessions_arm_to_fire, floor_hook, k_rise_pts_at_fire, capitulation_in_window, qqq_weak, conviction, l2_state, status, end_date, sessions_fire_to_end`. Old rows are carried over (`window_day_of_fire` is the same quantity as `sessions_arm_to_fire`). An unfired episode that ends is written with `l2_state` NONE.
+
+## Choices made where the note was silent
+- A new arm day (possible from `f + 6`) replaces a fired episode that is still showing its end state.
+- Developing floor-hook rows of equal conviction sort A to Z (the note gives no other order for them).
+- An ARMED name that both fails L1 today and has a fresh decisive low reads `Oversold ✕ Turn –`.
+- L2's D, ATR14 and prior low are computed on the completed-session frame; each only reads a session and the ones before it.
+
+## Known edge
+With an L1 run longer than the 60-session lookback and no fire, the arm day is the earliest session in the lookback (the note's rule), so it moves forward each night and the events file gets a new row each time.
+
+## Not run
+The note's "expected results on the CSVs" check: the 19 daily CSVs are not in the repo.

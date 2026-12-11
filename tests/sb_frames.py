@@ -28,14 +28,19 @@ def trading_days(end: str, count: int) -> pd.DatetimeIndex:
     return pd.DatetimeIndex(sorted(days))
 
 
-def frame(n=15, passes=(), ks=None, lows=None, highs=None, closes=None, belows=None, rocs=None) -> pd.DataFrame:
+def frame(
+    n=15, passes=(), ks=None, lows=None, highs=None, closes=None, belows=None, rocs=None, ds=None, decisive=(),
+) -> pd.DataFrame:
     """`n` completed sessions ending 2026-11-27. `passes` lists the row positions where L1 passes
     (as of that session); every other session fails the weekly gate. K defaults to a steady fall
     (no fire anywhere); price defaults to a flat 100 (low 99, high 101), so no target or burst-low
-    event happens unless a fixture sets one. `belows`/`rocs` map a position to a value."""
+    event happens unless a fixture sets one. `belows`/`rocs`/`ds` map a position to a value; D is
+    otherwise 40 (off the floor). `decisive` lists the positions that print a decisive new low: ATR
+    is 4 everywhere and the prior low sits a full ATR above that session's Low, on every other
+    session exactly at it - so a fixture can set any Low without creating a decisive one."""
     passes = set(passes)
     ks = list(ks) if ks is not None else [60.0 - 0.5 * i for i in range(n)]
-    belows, rocs = belows or {}, rocs or {}
+    belows, rocs, ds = belows or {}, rocs or {}, ds or {}
     rows = []
     for i, day in enumerate(trading_days("2026-11-27", n)):
         close = (closes or {}).get(i, 100.0)
@@ -46,6 +51,9 @@ def frame(n=15, passes=(), ks=None, lows=None, highs=None, closes=None, belows=N
             "low": (lows or {}).get(i, 99.0),
             "close": close,
             "sb_k": ks[i],
+            "sb_d": ds.get(i, 40.0),
+            "sb_atr": 4.0,
+            "sb_prior_low": (lows or {}).get(i, 99.0) + (4.0 if i in set(decisive) else 0.0),
             # L1's inputs as of this session. The daily-K input is kept apart from sb_k (the K
             # sequence under test) so a fixture can move K freely without changing L1's verdict.
             "sb_h_wk_bars": 40.0,
