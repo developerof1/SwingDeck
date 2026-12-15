@@ -1,4 +1,11 @@
 {
   "schema": 1,
-  "pins": []
+  "pins": [
+    {
+      "setup": "short_bursts",
+      "ticker": "LRCX",
+      "pinned_at": "2026-12-15T23:52Z",
+      "pinned_group": "qualified"
+    }
+  ]
 }
