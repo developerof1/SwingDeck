@@ -1,7 +1,8 @@
 """Short Bursts through the nightly job and the dashboard, with the real engines on a small fixture
 dataset (only Tiingo is faked): the job writes a short_bursts block beside Momentum Continuation's
 without disturbing it, runs the after_batch hook (ROC capitulation file, summary line) on the batch's
-tickers, survives a failing hook, and the existing dashboard renders the rows without error."""
+tickers, leaves the old events file alone, survives a failing hook, and the existing dashboard renders
+the rows without error."""
 
 import csv
 import json
@@ -23,7 +24,7 @@ from src import nyse_calendar, pins, user_store
 from src.data_engine import to_dataframe
 from src.providers.tiingo_provider import TiingoError
 from src.setups import get_setup, short_bursts
-from src.setups.short_bursts import events, regime, roc_warnings
+from src.setups.short_bursts import regime, roc_warnings
 from src.user_store import MemoryBackend
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -33,14 +34,14 @@ END = "2026-11-27"  # a Friday, long before any real "now" the test can run at
 # ticker -> (sessions of history, kind). BROKEN's fetch fails.
 FIXTURE = {
     "DOWN": (400, "down"), "UP": (400, "up"), "CRASH": (400, "crash"), "SHORT": (90, "down"), "NEW": (3, "up"),
-    # A name that dropped and is basing (armed, waiting for K to turn), one that then ticked up while
-    # K and D were still on the floor (a floor hook), and one that turned with K or D off the floor.
-    "ARM": (400, "armed"), "HOOK": (400, "hook"), "CONF": (400, "confirmed"),
+    # Turning in both timeframes: deep below EMA21, shallow below it, and one that closes on its lows.
+    "DEEP": (400, "deep"), "SHAL": (400, "shallow"), "WEAK": (400, "weak"),
 }
 # kind -> (random-walk seed, factors applied to the tail: the last session, then the last two, ...)
 TAILS = {
-    "armed": (3, [0.9, 1.0, 1.0, 1.0]), "hook": (3, [0.9, 1.0, 1.0, 1.04]), "confirmed": (11, [0.92, 1.01, 1.0, 1.04]),
+    "deep": (1, [0.88, 1.01, 1.02, 1.05]), "shallow": (1, [0.95, 1.0, 1.0, 1.05]), "weak": (1, [0.9, 1.0, 1.02, 1.05]),
 }
+LOW_WICKS = {"weak": 0.001}  # the low sits just under the close, so the close-position bucket fails
 
 
 def _closes(kind: str, sessions: int, seed: int) -> np.ndarray:
@@ -66,10 +67,11 @@ def _tiingo_rows(ticker: str, sessions: int, kind: str) -> list[dict]:
             days.append(day)
         day -= timedelta(days=1)
     closes = _closes(kind, sessions, seed=sum(map(ord, ticker)))
+    low_wick = LOW_WICKS.get(kind, 0.02)
     return [
         {
             "date": f"{d.isoformat()}T00:00:00.000Z",
-            "adjOpen": float(c), "adjHigh": float(c * 1.02), "adjLow": float(c * 0.98), "adjClose": float(c),
+            "adjOpen": float(c), "adjHigh": float(c * 1.02), "adjLow": float(c * (1 - low_wick)), "adjClose": float(c),
             "adjVolume": 1_000_000,
         }
         for d, c in zip(sorted(days), closes)
@@ -124,28 +126,26 @@ def test_job_writes_a_short_bursts_block_beside_momentum_continuation(job):
     for ticker, row in rows.items():
         assert row["status"] in group and row["ui_group"] == group[row["status"]] and row["sector"] == "S"
         assert row["evaluated_session"] == END
-        assert set(row) >= {"l1_state", "l2_state", "conviction", "capitulation", "roc_warning", "flags", "diagnostics"}
-        assert row["roc_warning"] == row["capitulation"]  # V1's name kept as an alias
-    # status / L2 state / conviction per fixture name (QQQ is weak on every fixture session)
-    assert {t: (r["status"], r["l2_state"], r["conviction"]) for t, r in rows.items()} == {
-        "DOWN": ("MONITORED", "EXPIRED", None), "UP": ("MONITORED", "NONE", None),
-        "CRASH": ("MONITORED", "ARMED", "High"), "SHORT": ("MONITORED", "NOT_EVALUABLE", None),
-        "NEW": ("MONITORED", "NOT_EVALUABLE", None), "ARM": ("DEVELOPING", "ARMED", "High"),
-        "HOOK": ("DEVELOPING", "CONFIRMED", "High"), "CONF": ("QUALIFIED", "CONFIRMED", "High"),
+        assert set(row) >= {"l1_state", "l2_result", "conviction", "capitulation", "roc_warning", "flags", "diagnostics"}
+        assert "l2_state" not in row and row["roc_warning"] == row["capitulation"]  # V1's name kept as an alias
+    # status / L2 result / conviction per fixture name (QQQ is weak on every fixture session)
+    assert {t: (r["l1_state"], r["l2_result"], r["status"], r["conviction"]) for t, r in rows.items()} == {
+        "DOWN": ("FAIL", "FAIL", "MONITORED", None), "UP": ("FAIL", "FAIL", "MONITORED", None),
+        "CRASH": ("FAIL", "FAIL", "MONITORED", None), "SHORT": ("NOT_EVALUABLE", "NOT_EVALUABLE", "MONITORED", None),
+        "NEW": ("NOT_EVALUABLE", "NOT_EVALUABLE", "MONITORED", None), "DEEP": ("PASS", "PASS", "QUALIFIED", "High"),
+        "SHAL": ("PASS", "PASS", "DEVELOPING", "High"), "WEAK": ("PASS", "FAIL", "MONITORED", None),
     }
-    conf, hook, arm, crash = (rows[t]["diagnostics"] for t in ("CONF", "HOOK", "ARM", "CRASH"))
-    assert (conf["sb_qqq_weak"], conf["sb_fire_date"], conf["sb_floor_hook"], conf["sb_sessions_arm_to_fire"]) == (True, END, False, 16)
-    assert (hook["sb_floor_hook"], hook["sb_fire_date"]) == (True, END) and hook["sb_k_rise_pts_at_fire"] >= 1.0
-    assert (arm["sb_arm_age"], arm["sb_arm_tier"], arm["sb_fresh_low_today"], arm["sb_l1_pass_today"]) == (10, "B", False, True)
-    assert (crash["sb_fresh_low_today"], crash["sb_l1_pass_today"]) == (True, True)  # still falling
-    for row in rows.values():
-        assert not {"sb_window_day_of_fire", "sb_days_left"} & set(row["diagnostics"])
-    assert rows["DOWN"]["l1_state"] == "PASS" and rows["UP"]["l1_state"] == "FAIL"
-    assert rows["SHORT"]["l1_state"] == "NOT_EVALUABLE" and rows["NEW"]["l1_state"] == "NOT_EVALUABLE"
+    deep, shallow, weak = (rows[t]["diagnostics"] for t in ("DEEP", "SHAL", "WEAK"))
+    assert (deep["stretch_tier"], deep["sb_l2_pass_reasons"], deep["sb_qqq_weak"]) == ("A", ["cpr"], True)
+    assert (shallow["stretch_tier"], shallow["sb_l2_pass_reasons"]) == ("B", ["cpr"])
+    assert (weak["sb_l2_pass_reasons"], weak["sb_vol_pass"], weak["sb_range_pass"], weak["sb_cpr_pass"]) == (
+        [], False, False, False
+    )
+    assert rows["DOWN"]["diagnostics"]["fail_reasons"] == ["turn"]
+    assert rows["DOWN"]["diagnostics"]["sb_cpr_pass"] is None  # buckets are not evaluated without an L1 pass
     assert rows["CRASH"]["capitulation"] is True and rows["CRASH"]["flags"] == ["CAPITULATION"]
     assert rows["CRASH"]["diagnostics"]["stretch_tier"] == "A"
-    assert rows["DOWN"]["capitulation"] is False and rows["DOWN"]["diagnostics"]["fail_reasons"] == []
-    assert rows["UP"]["diagnostics"]["fail_reasons"] == ["weekly", "stretch", "daily"]
+    assert rows["UP"]["diagnostics"]["fail_reasons"] == ["weekly", "stretch", "daily", "turn"]
     assert rows["SHORT"]["diagnostics"]["fail_reasons"] is None
     json.dumps(setups[SB], allow_nan=False)  # nothing numpy or NaN reached the file
 
@@ -169,29 +169,20 @@ def test_job_writes_the_roc_warnings_file_and_the_summary_line(job):
     assert [(r["ticker"], r["date"], r["final_status"]) for r in rows] == [("CRASH", END, "MONITORED")]
     assert list(rows[0]) == ["ticker", "date", "roc_pct", "l1_result", "final_status", "capitulation", "stretch_tier"]
     crash = rows[0]
-    assert crash["l1_result"] == "PASS" and float(crash["roc_pct"]) == pytest.approx(-20.0, abs=1.0)
+    assert crash["l1_result"] == "FAIL" and float(crash["roc_pct"]) == pytest.approx(-20.0, abs=1.0)
     assert (crash["capitulation"], crash["stretch_tier"]) == ("true", "A")
     # One summary line for the run, with the counts (SHORT and NEW are the NOT_EVALUABLE ones).
     assert out.count("[short_bursts] 8 ticker(s)") == 1
-    assert "8 ticker(s) in this batch: 1 Qualified, 2 Developing, 5 Monitored, 2 NOT_EVALUABLE;" in out
-    assert "1 capitulation row(s) in short_bursts_roc_warnings.csv, 4 episode row(s) in short_bursts_events.csv." in out
+    assert "8 ticker(s) in this batch: 1 Qualified, 1 Developing, 6 Monitored, 2 NOT_EVALUABLE;" in out
+    assert "1 capitulation row(s) in short_bursts_roc_warnings.csv." in out
 
 
-def test_job_writes_the_events_file_one_row_per_episode(job):
-    results_dir, _tmp, _out = job
-    with open(results_dir / events.EVENTS_FILENAME, newline="", encoding="utf-8") as f:
-        rows = {r["ticker"]: r for r in csv.DictReader(f)}
-    assert set(rows) == {"CRASH", "CONF", "ARM", "HOOK"}  # names with no live episode have no row yet
-    assert list(rows["ARM"]) == list(events.FIELDS)
-    assert (rows["ARM"]["l2_state"], rows["ARM"]["status"], rows["ARM"]["fire_date"], rows["ARM"]["end_date"]) == (
-        "ARMED", "DEVELOPING", "", ""
-    )
-    conf, hook = rows["CONF"], rows["HOOK"]
-    assert (conf["l2_state"], conf["fire_date"], conf["sessions_arm_to_fire"], conf["floor_hook"], conf["qqq_weak"]) == (
-        "CONFIRMED", END, "16", "false", "true"
-    )
-    assert (hook["status"], hook["floor_hook"]) == ("DEVELOPING", "true") and float(hook["k_rise_pts_at_fire"]) >= 1.0
-    assert (rows["CRASH"]["l2_state"], rows["CRASH"]["status"]) == ("ARMED", "MONITORED")
+def test_job_no_longer_writes_the_events_file(tmp_path, monkeypatch):
+    results_dir = _fixture_job(tmp_path, monkeypatch)
+    history = "ticker,arm_date,l2_state,end_date\nAAA,2026-11-20,CONFIRMED,\n"
+    (results_dir / "short_bursts_events.csv").write_text(history)  # left over from the episode model
+    refresh_job.main()
+    assert (results_dir / "short_bursts_events.csv").read_text() == history  # kept for history, untouched
 
 
 def test_job_fetches_qqq_once_for_the_whole_run(tmp_path, monkeypatch):
@@ -210,13 +201,11 @@ def test_job_fetches_qqq_once_for_the_whole_run(tmp_path, monkeypatch):
 def test_a_second_run_of_the_same_session_is_stable(job, monkeypatch, capsys):
     results_dir, tmp_path, _out = job
     first = (results_dir / roc_warnings.ROC_WARNINGS_FILENAME).read_text()
-    first_events = (results_dir / events.EVENTS_FILENAME).read_text()
     queue = json.loads((tmp_path / "state" / "refresh_queue.json").read_text())
     queue["remaining"] = [*FIXTURE]  # the same night's queue re-run
     (tmp_path / "state" / "refresh_queue.json").write_text(json.dumps(queue))
     refresh_job.main()
     assert (results_dir / roc_warnings.ROC_WARNINGS_FILENAME).read_text() == first
-    assert (results_dir / events.EVENTS_FILENAME).read_text() == first_events
 
 
 def test_a_failing_after_batch_hook_does_not_stop_the_batch(tmp_path, monkeypatch, capsys):
@@ -286,14 +275,13 @@ def test_dashboard_renders_short_bursts_rows_without_error(job, tmp_path, monkey
     assert not at.exception, [e.value for e in at.exception]
 
     html = "\n".join(str(h.value) for h in at.html)
-    assert "Short Bursts" in html and "1 Qualified" in html and "2 Developing" in html and "5 Monitored" in html
+    assert "Short Bursts" in html and "1 Qualified" in html and "1 Developing" in html and "6 Monitored" in html
     text = _text(html)
-    assert text.count("Turn ✓ (K up today, 5d left) | Conviction: High") == 2  # CONF Qualified, HOOK Developing
-    assert "Turn ↗ (waiting, armed 10d ago) | Conviction: High" in text  # ARM, Developing
-    assert "Oversold ✓ Turn – (still falling)" in text  # CRASH
-    assert "Oversold ✓ Turn ✕ (signal over)" in text  # DOWN
-    assert "Oversold ✕ Turn –" in text  # UP
-    assert "Oversold (not enough history yet) Turn –" in text  # SHORT and NEW
+    assert "Oversold ✓ (deep) Exhaustion ✓ (cpr) | Conviction: High" in text  # DEEP, Qualified
+    assert "Oversold ✓ (shallow) Exhaustion ✓ (cpr) | Conviction: High" in text  # SHAL, Developing
+    assert "Oversold ✓ Exhaustion ✕ (none passing)" in text  # WEAK
+    assert "Oversold ✕ Exhaustion –" in text  # DOWN, UP, CRASH
+    assert "Oversold (not enough history yet) Exhaustion –" in text  # SHORT and NEW
     assert "QQQ" in text and "below its 21-day average - weak" in text  # the regime header, once
     assert text.count("21-day average") == 1
     assert "None" not in text  # no null printed as a literal

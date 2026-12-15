@@ -1,13 +1,13 @@
 """Short Bursts L1 evaluation (docs/Short_Bursts_L1_Spec.md, revised by
-docs/Short_Bursts_L1_ChangeNote_R1_2026-12-09.md). Pure logic, no I/O - `df` must already carry
-the columns from gates.add_short_bursts_indicators, completed sessions only.
+docs/Short_Bursts_L1_ChangeNote_R1_2026-12-09.md and ..._R2_2026-12-14.md). Pure logic, no I/O -
+`df` must already carry the columns from gates.add_short_bursts_indicators, completed sessions only.
 
-L1 is the gate: PASS if all four hold - weekly D below SB_WEEKLY_D_MAX, ATR% at or above
+L1 is the gate: PASS if all five hold - weekly D below SB_WEEKLY_D_MAX, ATR% at or above
 SB_ATR_PCT_MIN, the close at least SB_BELOW_EMA21_MIN_PCT percent below EMA21, daily K below
-SB_DAILY_K_MAX. FAIL otherwise, NOT_EVALUABLE under SB_MIN_WEEKS completed weekly bars. The
-daily turn is not an L1 condition any more (L3's). The capitulation tag (ROC5 at or below
-SB_ROC_CAPITULATION_PCT) and the stretch tier (A/B) are logged, never gating. L2, L3, the
-combine step and the exit layer are not built; there is no status yet (see __init__.serialize).
+SB_DAILY_K_MAX, and the stochastic turning today (turn_fields, per SB_L1_TURN_TIMEFRAMES). FAIL
+otherwise, NOT_EVALUABLE under SB_MIN_WEEKS completed weekly bars. Every value comes from the
+completed bars of the evaluated session; nothing from an earlier run is read. The capitulation tag
+(ROC5 at or below SB_ROC_CAPITULATION_PCT) and the stretch tier (A/B) are logged, never gating.
 """
 
 from dataclasses import dataclass, field
@@ -19,6 +19,11 @@ from src.setups.short_bursts.gates import (
     SB_BELOW_EMA21_MIN_PCT,
     SB_DAILY_K_MAX,
     SB_EMA_SPANS,
+    SB_L1_TURN_DECEL_MIN_PRIOR_PTS,
+    SB_L1_TURN_DECEL_RATIO,
+    SB_L1_TURN_DECIMALS,
+    SB_L1_TURN_RISE_MIN_PTS,
+    SB_L1_TURN_TIMEFRAMES,
     SB_MIN_WEEKS,
     SB_ROC_CAPITULATION_PCT,
     SB_ROC_TOLERANCE_PCT,
@@ -38,6 +43,23 @@ FAIL_WEEKLY = "weekly"
 FAIL_ATR = "atr"
 FAIL_STRETCH = "stretch"
 FAIL_DAILY = "daily"
+FAIL_TURN = "turn"
+
+TURN_RISE = "rise"
+TURN_DECEL = "decel"
+TURN_NONE = "none"
+
+SOURCE_BOTH = "both"
+SOURCE_DAILY = "daily"
+SOURCE_WEEKLY = "weekly"
+SOURCE_NONE = "none"
+
+# Every logged field of the turn; all null on a NOT_EVALUABLE row.
+TURN_FIELDS = (
+    "sb_daily_k_prev2", "sb_daily_dk_now", "sb_daily_dk_prev", "sb_daily_turn_type",
+    "sb_weekly_k_1", "sb_weekly_k_2", "sb_weekly_k_3", "sb_weekly_dk_now", "sb_weekly_dk_prev",
+    "sb_weekly_turn_type", "sb_weekly_week_end_date", "sb_turn_ok", "sb_turn_source",
+)
 
 FLAG_CAPITULATION = "CAPITULATION"
 FLAG_NOT_EVALUABLE = "NOT_EVALUABLE"
@@ -95,6 +117,54 @@ def _daily_gate(k) -> bool:
     return bool(_finite(k) and k < SB_DAILY_K_MAX)
 
 
+def _k_change(later, earlier) -> float | None:
+    """The change in K between two bars, rounded for the boundary comparisons; None if either is missing."""
+    if not (_finite(later) and _finite(earlier)):
+        return None
+    return round(float(later - earlier), SB_L1_TURN_DECIMALS)
+
+
+def turn_type(dk_now: float, dk_prev: float) -> str:
+    """One timeframe's turn from its last two K changes. "rise": K up enough on the last bar (takes
+    precedence). "decel": K had been falling and the last change is at least SB_L1_TURN_DECEL_RATIO
+    smaller than that decline, flat and rising included. Otherwise "none"."""
+    if dk_now >= SB_L1_TURN_RISE_MIN_PTS:
+        return TURN_RISE
+    slowest_fall = round(dk_prev * (1 - SB_L1_TURN_DECEL_RATIO), SB_L1_TURN_DECIMALS)
+    if dk_prev <= -SB_L1_TURN_DECEL_MIN_PRIOR_PTS and dk_now >= slowest_fall:
+        return TURN_DECEL
+    return TURN_NONE
+
+
+def turn_fields(k, k_prev, k_prev2, wk_k1, wk_k2, wk_k3) -> dict:
+    """Rule 5 from the last three daily K values (newest first) and those of the last three completed
+    weeks (W1 the latest): the logged turn fields, sb_turn_ok among them. If any of the six is
+    missing, neither timeframe gets a turn type and sb_turn_ok is False."""
+    daily_now, daily_prev = _k_change(k, k_prev), _k_change(k_prev, k_prev2)
+    weekly_now, weekly_prev = _k_change(wk_k1, wk_k2), _k_change(wk_k2, wk_k3)
+    daily = weekly = None
+    if None not in (daily_now, daily_prev, weekly_now, weekly_prev):
+        daily, weekly = turn_type(daily_now, daily_prev), turn_type(weekly_now, weekly_prev)
+    daily_turns = daily not in (None, TURN_NONE)
+    weekly_turns = weekly not in (None, TURN_NONE)
+    if daily_turns and weekly_turns:
+        source = SOURCE_BOTH
+    elif daily_turns:
+        source = SOURCE_DAILY
+    elif weekly_turns:
+        source = SOURCE_WEEKLY
+    else:
+        source = SOURCE_NONE
+    ok = (daily_turns or weekly_turns) if SB_L1_TURN_TIMEFRAMES == "either" else (daily_turns and weekly_turns)
+    return {
+        "sb_daily_k_prev2": _py(k_prev2), "sb_daily_dk_now": daily_now, "sb_daily_dk_prev": daily_prev,
+        "sb_daily_turn_type": daily,
+        "sb_weekly_k_1": _py(wk_k1), "sb_weekly_k_2": _py(wk_k2), "sb_weekly_k_3": _py(wk_k3),
+        "sb_weekly_dk_now": weekly_now, "sb_weekly_dk_prev": weekly_prev, "sb_weekly_turn_type": weekly,
+        "sb_turn_ok": ok, "sb_turn_source": source,
+    }
+
+
 def _capitulation(roc_pct) -> bool:
     """ROC5 at or below SB_ROC_CAPITULATION_PCT percent (with a float tolerance so exactly
     that move tags). A positive tag, never a veto."""
@@ -141,6 +211,7 @@ def evaluate_stock(ticker: str, df: pd.DataFrame) -> EvalResult:
         **_logged_fields(latest),
         "sb_weekly_gate": None, "sb_atr_gate": None, "sb_stretch_gate": None, "sb_daily_gate": None,
         "capitulation": False, "stretch_tier": None, "fail_reasons": None,
+        **dict.fromkeys(TURN_FIELDS),
     }
 
     weeks = latest.get("sb_wk_bars")
@@ -150,11 +221,17 @@ def evaluate_stock(ticker: str, df: pd.DataFrame) -> EvalResult:
             flags=[FLAG_NOT_EVALUABLE], diagnostics=diagnostics,
         )
 
+    turn = turn_fields(
+        latest.get("sb_k"), latest.get("sb_k_prev"), latest.get("sb_k_prev2"),
+        latest.get("sb_wk_k"), latest.get("sb_wk_k2"), latest.get("sb_wk_k3"),
+    )
+    diagnostics.update(turn, sb_weekly_week_end_date=_py(latest.get("sb_wk_end")))
     gates = {
         FAIL_WEEKLY: _weekly_gate(latest.get("sb_wk_d")),
         FAIL_ATR: _atr_gate(latest.get("sb_atr_pct")),
         FAIL_STRETCH: _stretch_gate(latest.get("sb_below_ema21_pct")),
         FAIL_DAILY: _daily_gate(latest.get("sb_k")),
+        FAIL_TURN: turn["sb_turn_ok"],
     }
     capitulation = _capitulation(latest.get("sb_roc_pct"))
     fail_reasons = [name for name, passed in gates.items() if not passed]

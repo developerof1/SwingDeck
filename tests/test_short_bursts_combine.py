@@ -1,13 +1,11 @@
-"""Short Bursts combine, row lifecycle outputs and UI (change note 2026-12-10, "L2 seller-exhaustion
-revision"): fixtures #29-#33 (conviction, status, regime timing) and #34-#43 (row text, sorting),
-plus what that note leaves unchanged from 2026-12-09 - the regime header, pins, the QQQ regime feed,
-the events file and the dashboard rendering. Fixture numbers are the 2026-12-10 note's.
+"""Short Bursts combine and UI (interim, change note L2 R2 2026-12-14): fixtures #27-#33 (status and
+conviction), #34-#40 (row text) and ordering, plus what that note leaves unchanged - the regime
+header, pins, the QQQ regime feed and the dashboard rendering.
 
-Row-text fixtures feed stored field values straight into `reason_for`, as the note says; combine
-fixtures run `combine()` over hand-built frames from tests/sb_frames.py with a regime column.
+Row-text fixtures feed stored field values straight into `reason_for`; combine fixtures run
+`combine()` with hand-built L1 and L2 results over a one-row frame carrying the regime.
 """
 
-import csv
 import json
 import re
 import shutil
@@ -22,7 +20,7 @@ from streamlit.testing.v1 import AppTest
 from src import pins, user_store
 from src.providers.tiingo_provider import TiingoError
 from src.setups import short_bursts
-from src.setups.short_bursts import events, regime
+from src.setups.short_bursts import regime
 from src.setups.short_bursts.combine import (
     CONVICTION_HIGH,
     CONVICTION_MODERATE,
@@ -30,240 +28,146 @@ from src.setups.short_bursts.combine import (
     STATUS_MONITORED,
     STATUS_QUALIFIED,
     combine,
-    conviction_for,
-    status_for,
 )
-from src.setups.short_bursts.gates import SB_ROW_VALID_SESSIONS
-from src.setups.short_bursts.l2 import (
-    L2_ARMED,
-    L2_COMPLETED,
-    L2_CONFIRMED,
-    L2_EXPIRED,
-    L2_INVALIDATED,
-    L2_LAPSED,
-    L2_NONE,
-    L2_NOT_EVALUABLE,
-    evaluate_l2,
-)
+from src.setups.short_bursts.gates import add_short_bursts_indicators
+from src.setups.short_bursts.l2 import L2_FAIL, L2_NOT_EVALUABLE, L2_PASS, L2Result
 from src.setups.short_bursts.rules_engine import L1_FAIL, L1_NOT_EVALUABLE, L1_PASS, EvalResult
-from src.setups.short_bursts.status_mapping import regime_header, regime_text, row_text, sort_key
+from src.setups.short_bursts.status_mapping import regime_header, regime_text, sort_key
 from src.user_store import MemoryBackend
-from tests.sb_frames import at, frame, prices, trading_days, walk, et
+from tests.sb_frames import et, prices, trading_days, walk
 
 ROOT = Path(__file__).resolve().parent.parent
 SB, MC = "short_bursts", "momentum_continuation"
-S = 10
 
 
-# --- #29-#33: combine ------------------------------------------------------------------------
+# --- #27-#33: status and conviction ----------------------------------------------------------------
 
-def l1() -> EvalResult:
-    return EvalResult(ticker="XYZ", l1_state=L1_PASS, evaluated_session="2026-11-27")
-
-
-def graded(df, t, passes, regime_by_row):
-    """combine() as of row t, with QQQ's below-EMA21 reading per row given by `regime_by_row`."""
-    df = df.copy()
-    df["sb_qqq_below_ema21_pct"] = [regime_by_row.get(i, np.nan) for i in range(len(df))]
-    cut = df.iloc[: t + 1].reset_index(drop=True)
-    return combine(l1(), evaluate_l2(cut, L1_PASS if t in set(passes) else L1_FAIL), cut)
+def graded(l2_result, tier, qqq_pct, l1_state=L1_PASS):
+    l1 = EvalResult(ticker="XYZ", l1_state=l1_state, evaluated_session="2026-11-27",
+                    diagnostics={"stretch_tier": tier})
+    df = pd.DataFrame([{"date": pd.Timestamp("2026-11-27"), "sb_qqq_below_ema21_pct": qqq_pct}])
+    return combine(l1, L2Result(result=l2_result), df)
 
 
 @pytest.mark.parametrize(
-    "pct, weak, expected",
-    [(3.0, True, CONVICTION_HIGH), (0.5, False, CONVICTION_MODERATE), (np.nan, None, CONVICTION_MODERATE)],
-)
-def test_29_conviction_is_the_regime_alone(pct, weak, expected):
-    assert conviction_for(weak) == expected
-    result = graded(frame(passes=[S]), S, [S], {S: pct})
-    assert (result.qqq_weak, result.conviction) == (weak, expected)
-
-
-@pytest.mark.parametrize("pct, expected", [(3.0, CONVICTION_HIGH), (0.5, CONVICTION_MODERATE)])
-def test_30_the_stretch_tier_does_not_affect_conviction(pct, expected):
-    deep = graded(frame(passes=[S], belows={S: 9.0}), S, [S], {S: pct})
-    shallow = graded(frame(passes=[S], belows={S: 7.0}), S, [S], {S: pct})
-    assert (deep.l2.arm_tier, shallow.l2.arm_tier) == ("A", "B")
-    assert deep.conviction == shallow.conviction == expected
-
-
-@pytest.mark.parametrize(
-    "state, floor_hook, l1_pass, fresh_low, expected",
+    "l1_state, l2_result, tier, pct, status, conviction",
     [
-        (L2_CONFIRMED, False, True, False, STATUS_QUALIFIED),
-        (L2_CONFIRMED, True, True, False, STATUS_DEVELOPING),
-        (L2_ARMED, None, True, False, STATUS_DEVELOPING),
-        (L2_ARMED, None, True, True, STATUS_MONITORED),
-        (L2_ARMED, None, False, False, STATUS_MONITORED),
-        (L2_NONE, None, True, False, STATUS_MONITORED),
-        (L2_EXPIRED, None, True, False, STATUS_MONITORED),
-        (L2_INVALIDATED, False, True, False, STATUS_MONITORED),
-        (L2_COMPLETED, False, True, False, STATUS_MONITORED),
-        (L2_LAPSED, False, True, False, STATUS_MONITORED),
-        (L2_NOT_EVALUABLE, None, None, None, STATUS_MONITORED),
+        (L1_PASS, L2_PASS, "A", 3.0, STATUS_QUALIFIED, CONVICTION_HIGH),
+        (L1_PASS, L2_PASS, "A", 0.5, STATUS_QUALIFIED, CONVICTION_MODERATE),
+        (L1_PASS, L2_PASS, "B", 3.0, STATUS_DEVELOPING, CONVICTION_HIGH),
+        (L1_PASS, L2_PASS, "B", 0.5, STATUS_DEVELOPING, CONVICTION_MODERATE),
+        (L1_PASS, L2_FAIL, "A", 3.0, STATUS_MONITORED, None),
+        (L1_FAIL, L2_FAIL, "A", 3.0, STATUS_MONITORED, None),
+        (L1_PASS, L2_PASS, "A", np.nan, STATUS_QUALIFIED, CONVICTION_MODERATE),
     ],
+    ids=[str(n) for n in range(27, 34)],
 )
-def test_31_status_mapping(state, floor_hook, l1_pass, fresh_low, expected):
-    assert status_for(state, floor_hook, l1_pass, fresh_low) == expected
+def test_27_to_33_status_and_conviction(l1_state, l2_result, tier, pct, status, conviction):
+    result = graded(l2_result, tier, pct, l1_state)
+    assert (result.status, result.conviction) == (status, conviction)
 
 
-def test_31b_a_confirmed_name_stays_graded_when_l1_stops_passing_or_prints_a_new_low():
-    assert status_for(L2_CONFIRMED, False, False, True) == STATUS_QUALIFIED
-    assert status_for(L2_CONFIRMED, True, False, True) == STATUS_DEVELOPING
+def test_not_evaluable_is_monitored():
+    result = graded(L2_NOT_EVALUABLE, None, 3.0, L1_NOT_EVALUABLE)
+    assert (result.status, result.conviction) == (STATUS_MONITORED, None)
 
 
-def test_32_an_armed_name_follows_todays_regime():
-    passes = [S, S + 1]
-    df = frame(passes=passes)  # K keeps falling, so the name stays ARMED
-    weak_day = graded(df, S, passes, {S: 3.0, S + 1: 1.0})
-    next_day = graded(df, S + 1, passes, {S: 3.0, S + 1: 1.0})
-    assert (weak_day.l2.state, weak_day.qqq_weak, weak_day.conviction) == (L2_ARMED, True, CONVICTION_HIGH)
-    assert (next_day.l2.state, next_day.qqq_weak, next_day.conviction) == (L2_ARMED, False, CONVICTION_MODERATE)
-    assert weak_day.status == next_day.status == STATUS_DEVELOPING
+NEW_FIELDS = (
+    "sb_l2_result", "sb_l2_pass_reasons", "sb_exhaust_mode", "sb_vol_ratio", "sb_vol_pass",
+    "sb_vol_recent_n_actual", "sb_vol_total_down_days", "sb_range_ratio", "sb_range_pass", "sb_cpr_avg",
+    "sb_cpr_pass", "sb_qqq_weak", "sb_qqq_below_ema21_pct", "sb_conviction", "sb_status",
+)
+REMOVED_FIELDS = (
+    "l2_state", "arm_date", "fire_date", "sessions_arm_to_fire", "sessions_since_fire", "arm_age", "burst_low",
+    "confirm_close", "target_price", "arm_tier", "capitulation_in_window", "k_rise_pts_at_fire", "floor_hook",
+    "fresh_low_today", "l1_pass_today", "days_left", "window_day_of_fire", "end_date", "sessions_fire_to_end",
+    "unfired_arm_date", "unfired_end_date",
+)
 
 
-def test_33_a_fired_name_keeps_the_fire_days_regime():
-    ks = [50.0] * S + [48.0, 50.0, 49.0, 47.0, 46.0]  # fires on s+1
-    passes = [S, S + 1]
-    df = frame(passes=passes, ks=ks)
-    regimes = {S: 0.5, S + 1: 3.0, S + 2: 0.5, S + 3: 0.5}  # weak on the fire day only
-    for t in (S + 1, S + 2, S + 3):
-        result = graded(df, t, passes, regimes)
-        assert result.l2.state == L2_CONFIRMED, t
-        assert (result.qqq_weak, result.qqq_below_ema21_pct, result.conviction) == (True, 3.0, CONVICTION_HIGH), t
-        assert result.qqq_today_below_ema21_pct == regimes[t]  # today's reading is kept apart, for the header
-        assert result.status == STATUS_QUALIFIED
+def test_the_stored_row_has_the_new_fields_and_none_of_the_old_ones():
+    days = trading_days("2026-11-27", 320)
+    df = add_short_bursts_indicators(prices(walk(320, seed=3, drift=-0.003), days), now=et("2026-11-30T10:00"))
+    stored = short_bursts.serialize(short_bursts.evaluate("XYZ", df))
+    assert stored["l2_result"] in (L2_PASS, L2_FAIL) and "l2_state" not in stored
+    assert stored["diagnostics"]["sb_exhaust_mode"] == "or"
+    assert [n for n in NEW_FIELDS if n not in stored["diagnostics"]] == []
+    assert [n for n in REMOVED_FIELDS if f"sb_{n}" in stored["diagnostics"]] == []
+    json.dumps(stored, allow_nan=False)
 
 
-# --- #34-#42: the row text ----------------------------------------------------------------------
+def test_the_same_session_gives_the_same_row_however_often_it_is_run():
+    days = trading_days("2026-11-27", 320)
+    df = prices(walk(320, seed=3, drift=-0.003), days)
+
+    def night(session, now):
+        cut = add_short_bursts_indicators(df[df["date"] <= session], now=et(now))
+        return {**short_bursts.serialize(short_bursts.evaluate("XYZ", cut))["diagnostics"], "sb_partial_dropped": None}
+
+    today = night(days[-6], "2026-11-30T10:00")
+    for session in days[-10:-6]:  # earlier nights leave nothing behind
+        night(session, f"{session.date().isoformat()}T17:00")
+    assert night(days[-6], f"{days[-6].date().isoformat()}T17:00") == today
+
+
+# --- #34-#40: the row text ----------------------------------------------------------------------
 
 def plain_text(html: str) -> str:
     return re.sub(r"<[^>]+>", "", html)
 
 
-def row(status, l2, conviction=None, l1=L1_PASS, **fields) -> dict:
-    """A stored row from field values only: `fields` are the diagnostics (sb_ prefix added)."""
+def row(status, l2, conviction=None, l1=L1_PASS, ticker="AAA", reasons=(), tier=None, capitulation=False) -> dict:
+    """A stored row from field values only."""
     return {
-        "ticker": fields.pop("ticker", "AAA"), "status": status, "l1_state": l1, "l2_state": l2,
-        "conviction": conviction,
-        "diagnostics": {"sb_l2_state": l2, "sb_conviction": conviction, **{f"sb_{k}": v for k, v in fields.items()}},
+        "ticker": ticker, "status": status, "l1_state": l1, "l2_result": l2, "conviction": conviction,
+        "diagnostics": {
+            "sb_l2_result": l2, "sb_l2_pass_reasons": list(reasons), "sb_conviction": conviction,
+            "stretch_tier": tier, "capitulation": capitulation,
+        },
     }
 
 
-def text_of(**kwargs) -> str:
-    return plain_text(short_bursts.reason_for(row(**kwargs))[0])
-
-
-def test_34_qualified_fired_today():
-    text = text_of(
-        status=STATUS_QUALIFIED, l2=L2_CONFIRMED, conviction="High", floor_hook=False, arm_tier="A",
-        capitulation_in_window=True, sessions_since_fire=0,
-    )
-    assert text == "Oversold ✓ (deep, capitulation) Turn ✓ (K up today, 5d left) | Conviction: High"
-
-
-def test_35_developing_floor_hook():
-    text = text_of(
-        status=STATUS_DEVELOPING, l2=L2_CONFIRMED, conviction="Moderate", floor_hook=True, arm_tier="B",
-        sessions_since_fire=2,
-    )
-    assert text == "Oversold ✓ (shallow) Turn ✓ (K up 2d ago, 3d left) | Conviction: Moderate"
-
-
-def test_36_last_day_on_the_board():
-    text = text_of(
-        status=STATUS_QUALIFIED, l2=L2_CONFIRMED, conviction="High", sessions_since_fire=SB_ROW_VALID_SESSIONS,
-        arm_tier="A",
-    )
-    assert "Turn ✓ (K up 5d ago, last day)" in text
-
-
-@pytest.mark.parametrize("age, words", [(0, "waiting, armed today"), (4, "waiting, armed 4d ago")])
-def test_37_armed_developing(age, words):
-    text = text_of(
-        status=STATUS_DEVELOPING, l2=L2_ARMED, conviction="Moderate", arm_tier="A", arm_age=age, fresh_low_today=False,
-    )
-    assert text == f"Oversold ✓ (deep) Turn ↗ ({words}) | Conviction: Moderate"
-
-
-def test_38_armed_with_a_fresh_decisive_low():
-    text = text_of(
-        status=STATUS_MONITORED, l2=L2_ARMED, conviction="High", arm_tier="A", capitulation_in_window=True,
-        arm_age=2, fresh_low_today=True,
-    )
-    assert text == "Oversold ✓ Turn – (still falling)"
-
-
-@pytest.mark.parametrize("fresh_low", [False, True])
-def test_39_armed_with_l1_failing_today(fresh_low):
-    text = text_of(
-        status=STATUS_MONITORED, l2=L2_ARMED, conviction="High", l1=L1_FAIL, arm_tier="A", arm_age=2,
-        arm_date="2026-11-24", fresh_low_today=fresh_low,
-    )
-    assert text == "Oversold ✕ Turn –"
-
-
-@pytest.mark.parametrize("status", [STATUS_QUALIFIED, STATUS_DEVELOPING])
-def test_40_oversold_stays_a_check_after_the_bounce(status):
-    text = text_of(status=status, l2=L2_CONFIRMED, conviction="High", l1=L1_FAIL, sessions_since_fire=1, arm_tier="A")
-    assert text.startswith("Oversold ✓") and "✕" not in text
-
-
-@pytest.mark.parametrize(
-    "state, words",
-    [
-        (L2_EXPIRED, "signal over"), (L2_INVALIDATED, "broke burst low"),
-        (L2_COMPLETED, "target reached"), (L2_LAPSED, "signal aged out"),
-    ],
-)
-def test_41_monitored_detail_words(state, words):
-    # Tier and capitulation stored - none of it shows on a Monitored row.
-    text = text_of(status=STATUS_MONITORED, l2=state, arm_tier="A", capitulation_in_window=True)
-    assert text == f"Oversold ✓ Turn ✕ ({words})"
-
-
-def test_42_no_old_copy_and_no_third_line():
-    rows = [
-        row(STATUS_QUALIFIED, L2_CONFIRMED, "High", sessions_since_fire=0, arm_tier="A", capitulation_in_window=True),
-        row(STATUS_DEVELOPING, L2_CONFIRMED, "Moderate", sessions_since_fire=1, arm_tier="B", floor_hook=True),
-        row(STATUS_DEVELOPING, L2_ARMED, "Moderate", arm_age=2, arm_tier="B"),
-        row(STATUS_MONITORED, L2_ARMED, "High", fresh_low_today=True),
-        row(STATUS_MONITORED, L2_ARMED, "High", l1=L1_FAIL),
-        row(STATUS_MONITORED, L2_EXPIRED),
-        row(STATUS_MONITORED, L2_INVALIDATED),
-        row(STATUS_MONITORED, L2_COMPLETED),
-        row(STATUS_MONITORED, L2_LAPSED),
-        row(STATUS_MONITORED, L2_NONE, l1=L1_FAIL),
+EXAMPLES = {
+    "34": (
+        row(STATUS_QUALIFIED, L2_PASS, "High", reasons=["volume", "cpr"], tier="A", capitulation=True),
+        "Oversold ✓ (deep, capitulation) Exhaustion ✓ (vol, cpr) | Conviction: High",
+    ),
+    "35": (
+        row(STATUS_DEVELOPING, L2_PASS, "Moderate", reasons=["range"], tier="B"),
+        "Oversold ✓ (shallow) Exhaustion ✓ (range) | Conviction: Moderate",
+    ),
+    "36": (
+        row(STATUS_QUALIFIED, L2_PASS, "High", reasons=["volume", "range", "cpr"], tier="A"),
+        "Oversold ✓ (deep) Exhaustion ✓ (vol, range, cpr) | Conviction: High",
+    ),
+    "37": (row(STATUS_MONITORED, L2_FAIL, tier="A"), "Oversold ✓ Exhaustion ✕ (none passing)"),
+    "38": (row(STATUS_MONITORED, L2_FAIL, l1=L1_FAIL, tier="A"), "Oversold ✕ Exhaustion –"),
+    "39": (
         row(STATUS_MONITORED, L2_NOT_EVALUABLE, l1=L1_NOT_EVALUABLE),
-    ]
-    for r in rows:
-        html = short_bursts.reason_for(r)[0]
-        text = plain_text(html)
-        for word in ("Low", "window ended", "Score", "/5", "Tier", "QQQ", "Target", "Burst low"):
-            assert word not in text, (word, text)
-        assert "\n" not in html and "<br" not in html and "<div" not in html  # one line, no third line
+        "Oversold (not enough history yet) Exhaustion –",
+    ),
+}
 
 
-def test_rows_with_no_episode_and_not_enough_history_are_unchanged():
-    assert text_of(status=STATUS_MONITORED, l2=L2_NONE, l1=L1_FAIL) == "Oversold ✕ Turn –"
-    assert text_of(status=STATUS_MONITORED, l2=L2_NOT_EVALUABLE, l1=L1_NOT_EVALUABLE) == (
-        "Oversold (not enough history yet) Turn –"
-    )
+@pytest.mark.parametrize("stored, expected", list(EXAMPLES.values()), ids=list(EXAMPLES))
+def test_34_to_39_row_text(stored, expected):
+    assert plain_text(short_bursts.reason_for(stored)[0]) == expected
+
+
+def test_40_no_old_copy_and_one_line():
+    for stored, _expected in EXAMPLES.values():
+        html = short_bursts.reason_for(stored)[0]
+        for word in ("ARMED", "CONFIRMED", "K up", "days_left", "waiting", "floor hook", "Low", "Turn"):
+            assert word not in plain_text(html), word
+        assert "\n" not in html and "<br" not in html and "<div" not in html
 
 
 def test_missing_values_do_not_error():
-    assert plain_text(short_bursts.reason_for({"status": STATUS_MONITORED})[0]) == "Oversold – Turn –"
-    assert plain_text(short_bursts.reason_for({})[0]) == "Oversold – Turn –"
-    assert plain_text(short_bursts.reason_for({"status": STATUS_MONITORED, "diagnostics": None})[0]) == "Oversold – Turn –"
-    # A graded row missing its fields still renders.
-    assert plain_text(short_bursts.reason_for({"status": STATUS_QUALIFIED, "l1_state": L1_PASS, "l2_state": L2_CONFIRMED})[0]) == (
-        "Oversold ✓ Turn ✓ | Conviction: –"
+    for stored in ({}, {"status": STATUS_MONITORED}, {"status": STATUS_MONITORED, "diagnostics": None}):
+        assert plain_text(short_bursts.reason_for(stored)[0]) == "Oversold – Exhaustion –"
+    assert plain_text(short_bursts.reason_for({"status": STATUS_QUALIFIED, "l1_state": L1_PASS})[0]) == (
+        "Oversold ✓ Exhaustion – | Conviction: –"
     )
-
-
-def test_a_row_stored_before_this_change_still_renders_until_the_job_rewrites_it():
-    old = row(STATUS_DEVELOPING, L2_ARMED, "Moderate", days_left=2, arm_tier="B", arm_date="2026-12-08")
-    assert plain_text(short_bursts.reason_for(old)[0]) == "Oversold ✓ (shallow) Turn ↗ | Conviction: Moderate"
 
 
 def test_regime_header_text():
@@ -286,25 +190,14 @@ def test_header_comes_from_the_newest_session_of_the_data():
     assert regime_header({"results": []}) is None and regime_header({}) is None
 
 
-def test_43_sort_order():
-    def fired(ticker, conviction, since, status=STATUS_QUALIFIED):
-        return row(status, L2_CONFIRMED, conviction, ticker=ticker, sessions_since_fire=since)
+def test_sort_order():
+    def graded_row(ticker, conviction):
+        return row(STATUS_QUALIFIED, L2_PASS, conviction, ticker=ticker)
 
-    def armed(ticker, conviction, age):
-        return row(STATUS_DEVELOPING, L2_ARMED, conviction, ticker=ticker, arm_age=age)
-
-    # High before Moderate, then the most recent fire, then A to Z.
-    qualified = [fired("CCC", "Moderate", 0), fired("DDD", "High", 2), fired("EEE", "High", 0), fired("BBB", "High", 0)]
-    assert [r["ticker"] for r in sorted(qualified[:3], key=sort_key)] == ["EEE", "DDD", "CCC"]
-    assert [r["ticker"] for r in sorted(qualified, key=sort_key)] == ["BBB", "EEE", "DDD", "CCC"]
-    # High, Moderate; within that floor hooks (A to Z) before armed; armed by the smallest age.
-    developing = [
-        armed("T3", "High", 7), armed("T4", "High", 1), fired("T2", "High", 4, STATUS_DEVELOPING),
-        fired("T1", "High", 5, STATUS_DEVELOPING), armed("T8", "Moderate", 0), fired("T7", "Moderate", 0, STATUS_DEVELOPING),
-        armed("T5", "Moderate", 0),
-    ]
-    assert [r["ticker"] for r in sorted(developing, key=sort_key)] == ["T1", "T2", "T4", "T3", "T7", "T5", "T8"]
-    monitored = [row(STATUS_MONITORED, L2_NONE, ticker=t) for t in ("MMM", "AAA", "ZZZ")]
+    rows = [graded_row("CCC", "Moderate"), graded_row("DDD", "High"), graded_row("AAA", "Moderate"),
+            graded_row("BBB", "High")]
+    assert [r["ticker"] for r in sorted(rows, key=sort_key)] == ["BBB", "DDD", "AAA", "CCC"]
+    monitored = [row(STATUS_MONITORED, L2_FAIL, ticker=t) for t in ("MMM", "AAA", "ZZZ")]
     assert [r["ticker"] for r in sorted(monitored, key=sort_key)] == ["AAA", "MMM", "ZZZ"]
 
 
@@ -366,110 +259,7 @@ def test_a_failed_regime_fetch_leaves_it_unknown_and_is_not_retried_per_ticker(m
     assert all(frame_["sb_qqq_below_ema21_pct"].isna().all() for frame_ in out)
     assert "QQQ regime unavailable" in capsys.readouterr().out
     result = short_bursts.evaluate("XYZ", out[0])  # the evaluation itself still works
-    assert result.qqq_weak is None and result.qqq_today_below_ema21_pct is None
-
-
-# --- the events file -----------------------------------------------------------------------------
-
-def episode_row(state, status, **diag) -> dict:
-    base = {
-        "sb_arm_date": "2026-11-20", "sb_arm_tier": "A", "sb_l2_state": state, "sb_conviction": "High",
-        "sb_capitulation_in_window": True, "sb_qqq_weak": True,
-    }
-    return {"evaluated_session": "2026-11-27", "status": status, "diagnostics": {**base, **diag}}
-
-
-def read_events(tmp_path) -> list[dict]:
-    with open(tmp_path / events.EVENTS_FILENAME, newline="", encoding="utf-8") as f:
-        return list(csv.DictReader(f))
-
-
-def test_events_file_has_one_row_per_episode_and_is_updated_in_place(tmp_path):
-    armed = episode_row(L2_ARMED, STATUS_DEVELOPING)
-    events.update_events({"AAA": armed}, str(tmp_path))
-    [first] = read_events(tmp_path)
-    assert list(first) == list(events.FIELDS)
-    assert (first["ticker"], first["arm_date"], first["arm_tier"], first["l2_state"], first["status"]) == (
-        "AAA", "2026-11-20", "A", "ARMED", "DEVELOPING"
-    )
-    assert first["fire_date"] == "" and first["qqq_weak"] == "" and first["end_date"] == ""  # not fired yet
-    # Fired, then completed: the same row, rewritten.
-    fire = {"sb_fire_date": "2026-11-23", "sb_sessions_arm_to_fire": 1, "sb_floor_hook": False, "sb_k_rise_pts_at_fire": 3.456}
-    fired = episode_row(L2_CONFIRMED, STATUS_QUALIFIED, **fire)
-    events.update_events({"AAA": fired}, str(tmp_path))
-    done = episode_row(L2_COMPLETED, STATUS_MONITORED, **fire, sb_end_date="2026-11-25", sb_sessions_fire_to_end=2)
-    events.update_events({"AAA": done}, str(tmp_path))
-    [last] = read_events(tmp_path)
-    assert (last["fire_date"], last["sessions_arm_to_fire"], last["qqq_weak"], last["conviction"]) == ("2026-11-23", "1", "true", "High")
-    assert (last["floor_hook"], last["k_rise_pts_at_fire"]) == ("false", "3.46")
-    assert (last["l2_state"], last["status"], last["end_date"], last["sessions_fire_to_end"]) == (
-        "COMPLETED", "MONITORED", "2026-11-25", "2"
-    )
-    assert last["capitulation_in_window"] == "true"
-
-
-def test_events_file_gets_a_new_row_for_a_new_episode_and_leaves_other_tickers_alone(tmp_path):
-    events.update_events({"AAA": episode_row(L2_ARMED, STATUS_DEVELOPING), "BBB": episode_row(L2_ARMED, STATUS_DEVELOPING)}, str(tmp_path))
-    events.update_events({"AAA": episode_row(L2_ARMED, STATUS_DEVELOPING, sb_arm_date="2026-12-08")}, str(tmp_path))
-    keys = [(r["ticker"], r["arm_date"]) for r in read_events(tmp_path)]
-    assert sorted(keys) == [("AAA", "2026-11-20"), ("AAA", "2026-12-08"), ("BBB", "2026-11-20")]
-
-
-def test_events_rows_without_an_episode_write_nothing(tmp_path):
-    none = {"evaluated_session": "2026-11-27", "status": STATUS_MONITORED, "diagnostics": {"sb_arm_date": None, "sb_l2_state": L2_NONE}}
-    events.update_events({"AAA": none}, str(tmp_path))
-    assert not (tmp_path / events.EVENTS_FILENAME).exists()
-
-
-def test_a_running_episode_that_ages_out_between_runs_is_closed(tmp_path):
-    # Fired on 2026-11-20 (Fri); last seen CONFIRMED. The next run no longer has a live episode.
-    running = episode_row(L2_CONFIRMED, STATUS_QUALIFIED, sb_fire_date="2026-11-20", sb_arm_date="2026-11-19")
-    events.update_events({"AAA": running}, str(tmp_path))
-    gone = {"evaluated_session": "2026-12-01", "status": STATUS_MONITORED, "diagnostics": {"sb_arm_date": None, "sb_l2_state": L2_NONE}}
-    events.update_events({"AAA": gone}, str(tmp_path))
-    [closed] = read_events(tmp_path)
-    # Six sessions after 2026-11-20: 23, 24, 25, 27 (Thanksgiving the 26th), 30, then 2026-12-01.
-    assert (closed["l2_state"], closed["status"], closed["end_date"], closed["sessions_fire_to_end"]) == (
-        "LAPSED", "MONITORED", "2026-12-01", "6"
-    )
-
-
-def test_an_unfired_episode_that_ends_is_closed_on_the_session_it_ended(tmp_path):
-    events.update_events({"BBB": episode_row(L2_ARMED, STATUS_DEVELOPING, sb_arm_date="2026-11-17")}, str(tmp_path))
-    ended = {
-        "evaluated_session": "2026-12-01", "status": STATUS_MONITORED,
-        "diagnostics": {
-            "sb_arm_date": None, "sb_l2_state": L2_NONE, "sb_unfired_arm_date": "2026-11-17",
-            "sb_unfired_end_date": "2026-11-27",
-        },
-    }
-    events.update_events({"BBB": ended}, str(tmp_path))
-    [row_] = read_events(tmp_path)
-    assert (row_["l2_state"], row_["status"], row_["end_date"], row_["fire_date"]) == ("NONE", "MONITORED", "2026-11-27", "")
-    # Reporting it again on later runs changes nothing.
-    events.update_events({"BBB": {**ended, "evaluated_session": "2026-12-02"}}, str(tmp_path))
-    assert read_events(tmp_path) == [row_]
-
-
-def test_an_events_file_from_before_the_change_is_carried_over(tmp_path):
-    (tmp_path / events.EVENTS_FILENAME).write_text(
-        "ticker,arm_date,arm_tier,fire_date,window_day_of_fire,capitulation_in_window,qqq_weak,conviction,"
-        "l2_state,status,end_date,sessions_fire_to_end\n"
-        "WOOF,2026-12-01,A,2026-12-03,2,false,false,Moderate,INVALIDATED,MONITORED,2026-12-09,4\n",
-        encoding="utf-8",
-    )
-    events.update_events({"AAA": episode_row(L2_ARMED, STATUS_DEVELOPING)}, str(tmp_path))
-    rows = {r["ticker"]: r for r in read_events(tmp_path)}
-    assert list(rows["WOOF"]) == list(events.FIELDS) and "window_day_of_fire" not in rows["WOOF"]
-    assert (rows["WOOF"]["sessions_arm_to_fire"], rows["WOOF"]["end_date"], rows["WOOF"]["floor_hook"]) == ("2", "2026-12-09", "")
-
-
-def test_unchanged_events_are_not_rewritten(tmp_path):
-    events.update_events({"AAA": episode_row(L2_ARMED, STATUS_DEVELOPING)}, str(tmp_path))
-    path = tmp_path / events.EVENTS_FILENAME
-    before = path.stat().st_mtime_ns
-    events.update_events({"AAA": episode_row(L2_ARMED, STATUS_DEVELOPING)}, str(tmp_path))
-    assert path.stat().st_mtime_ns == before
+    assert result.qqq_weak is None and result.qqq_below_ema21_pct is None
 
 
 # --- the dashboard -----------------------------------------------------------------------------
@@ -523,19 +313,19 @@ def ticker_order(at) -> list[str]:
     return re.findall(r'sd-row-ticker"[^>]*>(\w+)<', page_html(at))
 
 
-def test_43_dashboard_sections_follow_the_sort_order_and_show_the_header_once(tmp_path, monkeypatch):
+def test_dashboard_sections_follow_the_sort_order_and_show_the_header_once(tmp_path, monkeypatch):
     t = watchlist_tickers()
+    def passing(i, status, conviction):
+        return stored_row(t[i], status, L2_PASS, conviction, reasons=["cpr"], tier="A")
+
     sb_rows = [
-        stored_row(t[0], STATUS_QUALIFIED, L2_CONFIRMED, "Moderate", sessions_since_fire=0, arm_tier="A", arm_date="d"),
-        stored_row(t[1], STATUS_QUALIFIED, L2_CONFIRMED, "High", sessions_since_fire=2, arm_tier="A", arm_date="d"),
-        stored_row(t[2], STATUS_QUALIFIED, L2_CONFIRMED, "High", sessions_since_fire=0, arm_tier="A", arm_date="d"),
-        stored_row(t[3], STATUS_DEVELOPING, L2_ARMED, "Moderate", arm_age=3, arm_tier="B", arm_date="d"),
-        stored_row(t[4], STATUS_DEVELOPING, L2_ARMED, "High", arm_age=2, arm_tier="A", arm_date="d"),
-        stored_row(t[5], STATUS_DEVELOPING, L2_CONFIRMED, "Moderate", sessions_since_fire=1, arm_tier="B", arm_date="d"),
-        stored_row(t[6], STATUS_DEVELOPING, L2_ARMED, "Moderate", arm_age=1, arm_tier="B", arm_date="d"),
+        passing(0, STATUS_QUALIFIED, "Moderate"), passing(2, STATUS_QUALIFIED, "High"),
+        passing(1, STATUS_QUALIFIED, "High"), passing(6, STATUS_DEVELOPING, "Moderate"),
+        passing(5, STATUS_DEVELOPING, "High"), passing(4, STATUS_DEVELOPING, "Moderate"),
+        passing(3, STATUS_DEVELOPING, "Moderate"),
     ]
     at, _ = run_dashboard(tmp_path, monkeypatch, sb_rows)
-    assert ticker_order(at) == [t[2], t[1], t[0], t[4], t[5], t[6], t[3]]
+    assert ticker_order(at) == [t[1], t[2], t[0], t[5], t[3], t[4], t[6]]
     html = page_html(at)
     assert html.count("QQQ 3.1% below its 21-day average - weak") == 1  # once, inside the open accordion
     # ...after Short Bursts' own header (section titles are markdown, so only the html elements are ordered here).
@@ -547,7 +337,7 @@ def test_43_dashboard_sections_follow_the_sort_order_and_show_the_header_once(tm
 
 def test_regime_line_belongs_to_the_open_accordion(tmp_path, monkeypatch):
     t = watchlist_tickers()
-    sb_rows = [stored_row(t[0], STATUS_QUALIFIED, L2_CONFIRMED, "High", sessions_since_fire=0, arm_tier="A", arm_date="d")]
+    sb_rows = [stored_row(t[0], STATUS_QUALIFIED, L2_PASS, "High", reasons=["cpr"], tier="A")]
     at, _ = run_dashboard(tmp_path, monkeypatch, sb_rows)
     assert "QQQ 3.1% below its 21-day average - weak" in page_html(at)
     at.button(key=f"sd_setup_toggle_{WATCHLIST}_{SB}").click().run()  # collapse Short Bursts
@@ -559,8 +349,8 @@ def test_regime_line_belongs_to_the_open_accordion(tmp_path, monkeypatch):
 def test_dashboard_monitored_rows_and_unknown_regime(tmp_path, monkeypatch):
     t = watchlist_tickers()
     sb_rows = [
-        stored_row(t[1], STATUS_MONITORED, L2_EXPIRED, arm_date="d"),
-        stored_row(t[0], STATUS_MONITORED, L2_NONE, l1=L1_FAIL),
+        stored_row(t[1], STATUS_MONITORED, L2_FAIL),
+        stored_row(t[0], STATUS_MONITORED, L2_FAIL, l1=L1_FAIL),
         stored_row(t[2], STATUS_MONITORED, L2_NOT_EVALUABLE, l1=L1_NOT_EVALUABLE),
     ]
     at, _ = run_dashboard(tmp_path, monkeypatch, sb_rows, today_pct=None)
@@ -570,8 +360,8 @@ def test_dashboard_monitored_rows_and_unknown_regime(tmp_path, monkeypatch):
     assert ticker_order(at) == [t[0], t[1], t[2]]  # A to Z
     text = plain_text(page_html(at))
     assert "QQQ regime unknown" in text
-    assert "Oversold ✓ Turn ✕ (signal over)" in text and "Oversold ✕ Turn –" in text
-    assert "Oversold (not enough history yet) Turn –" in text
+    assert "Oversold ✓ Exhaustion ✕ (none passing)" in text and "Oversold ✕ Exhaustion –" in text
+    assert "Oversold (not enough history yet) Exhaustion –" in text
     assert "None" not in text
 
 
@@ -583,7 +373,7 @@ def test_pins_are_kept_apart_from_mc_and_a_pinned_name_stays_when_it_turns_monit
         "evaluated_session": "2026-11-27", "l1_state": "PASS", "diagnostics": {},
     }
     # Pinned on an earlier night while Qualified (and its MC counterpart pinned too); now Monitored.
-    sb_rows = [stored_row(pinned, STATUS_MONITORED, L2_COMPLETED, arm_date="d")]
+    sb_rows = [stored_row(pinned, STATUS_MONITORED, L2_FAIL)]
     at, store = run_dashboard(
         tmp_path, monkeypatch, sb_rows, mc_rows=[mc_row],
         pinned=[(SB, pinned, "qualified"), (MC, pinned, "developing")],
@@ -604,7 +394,7 @@ def test_pins_are_kept_apart_from_mc_and_a_pinned_name_stays_when_it_turns_monit
 
 def test_pinning_a_short_bursts_row_writes_under_its_own_key(tmp_path, monkeypatch):
     t = watchlist_tickers()
-    sb_rows = [stored_row(t[0], STATUS_QUALIFIED, L2_CONFIRMED, "High", sessions_since_fire=0, arm_tier="A", arm_date="d")]
+    sb_rows = [stored_row(t[0], STATUS_QUALIFIED, L2_PASS, "High", reasons=["cpr"], tier="A")]
     at, store = run_dashboard(tmp_path, monkeypatch, sb_rows)
     at.button(key=f"sd_pinoff_row_{SB}_{t[0]}").click().run()
     assert not at.exception, [e.value for e in at.exception]

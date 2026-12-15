@@ -11,7 +11,6 @@ is dropped here, so nothing downstream can ever read one.
 """
 
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
 
 import pandas as pd
 
@@ -24,11 +23,19 @@ SB_HISTORY_MONTHS = 15  # the spec's "most recent 12-15 months" of the shared fe
 SB_STOCH = (14, 3, 3)  # daily and weekly Stochastic: (K period, K smoothing, D smoothing)
 SB_MIN_WEEKS = 30  # fewer completed weekly bars -> NOT_EVALUABLE
 
-# L1 gates (change note R1, 2026-12-09). All four must hold for PASS.
+# L1 level gates (change note R1, 2026-12-09). These four and the turn below must all hold for PASS.
 SB_WEEKLY_D_MAX = 50  # rule 1: weekly D below this on the last completed week
 SB_ATR_PCT_MIN = 3.0  # rule 2: ATR% (Wilder ATR14 / close, in percent) at or above this
 SB_BELOW_EMA21_MIN_PCT = 6.0  # rule 3: close at least this many percent below EMA21
-SB_DAILY_K_MAX = 50  # rule 4: daily K below this (the turn condition is L3's, not L1's)
+SB_DAILY_K_MAX = 50  # rule 4: daily K below this
+
+# L1 rule 5: the stochastic turn on today's completed bars (change note R2, 2026-12-14).
+SB_L1_TURN_TIMEFRAMES = "both"  # "both": daily AND weekly must turn; "either": one is enough
+SB_L1_TURN_RISE_MIN_PTS = 2.0  # "rise": K up at least this many points on the last bar (inclusive)
+SB_L1_TURN_DECEL_RATIO = 0.5  # "decel": the last change is at least this much smaller than the decline before it
+SB_L1_TURN_DECEL_MIN_PRIOR_PTS = 1.0  # ...which must itself have been a fall of at least this many points
+SB_L1_TURN_DECIMALS = 6  # K changes are rounded to this before comparing, so boundary values are not missed
+assert SB_L1_TURN_TIMEFRAMES in ("both", "either")
 
 # Capitulation tag (not a veto) and the logged stretch tier (not a gate)
 SB_ROC_SESSIONS = 5
@@ -40,22 +47,22 @@ SB_TIER_A_BELOW_EMA21_PCT = 8.0  # tier A: at least this far below EMA21, or cap
 SB_EMA_SPANS = (21, 50, 200)
 SB_ATR_N = 14
 
-# L2 confirmation: seller exhaustion (change note 2026-12-10, "L2 seller-exhaustion revision")
-SB_K_RISE_MIN_PTS = 1.0  # a fire needs daily K up at least this many points on the session (inclusive)
-SB_DECISIVE_LOW_ATR = 0.25  # a low is "decisive" when it undercuts the prior low by MORE than this many ATRs
-SB_PRIOR_LOW_SESSIONS = 20  # the prior low is the lowest Low of this many sessions before the one judged
-SB_EXH_LOOKBACK_SESSIONS = 3  # no decisive low on any of this many sessions, today included
-SB_FLOOR_LEVEL = 20  # K and D both strictly below this on the fire day = a floor hook (graded Developing)
-SB_BURST_LOW_LOOKBACK_SESSIONS = 5  # burst low: lowest Low of this many sessions up to the fire day
-SB_L2_QUIET_SESSIONS = 5  # sessions without an L1 pass that end an unfired episode and allow a new arm day
-SB_L2_LOOKBACK_SESSIONS = 60  # L1 is recomputed as of this many latest sessions (no look-ahead)
+# L2 confirmation: seller exhaustion, three buckets (change note L2 R2, 2026-12-14)
+SB_L2_VOL_LOOKBACK = 20  # sessions searched for down days
+SB_L2_VOL_RECENT_N = 3  # the most recent down days, compared with all down days in the window
+SB_L2_VOL_THRESHOLD = 0.70  # volume passes at or below this ratio (inclusive)
+SB_L2_VOL_MIN_DOWN_DAYS = 4  # fewer down days in the window -> not evaluable
+SB_L2_VOL_MIN_RECENT = 2  # fewer recent down days than this -> not evaluable
+SB_L2_RANGE_SHORT_N = 3  # sessions whose mean true range is compared with ATR14
+SB_L2_RANGE_THRESHOLD = 0.70  # range passes at or below this ratio (inclusive)
+SB_L2_CPR_N = 3  # sessions whose close position in the day's range is averaged
+SB_L2_CPR_THRESHOLD = 0.45  # close position passes at or above this (inclusive)
+SB_L2_FLAT_BAR_CPR = 0.5  # the close position of a bar with High == Low
+SB_L2_EXHAUST_MODE = "or"  # "or": any bucket passes L2; "2of3": two of them; "and": all three
+SB_L2_LOG_DECIMALS = 4  # the three ratios are logged to this many decimals
+assert SB_L2_EXHAUST_MODE in ("or", "2of3", "and")
 
-# Row lifecycle
-SB_TARGET_PCT = 5.0  # the target is the confirm close plus this many percent
-SB_ROW_VALID_SESSIONS = 5  # a flag stays on the board this many sessions after the fire day
-SB_TERMINAL_DISPLAY_SESSIONS = 3  # then its end state stays visible for this many more
 SB_PRICE_TOLERANCE = 1e-9  # so a value exactly on a boundary lands on the right side despite float rounding
-assert SB_L2_LOOKBACK_SESSIONS >= SB_ROW_VALID_SESSIONS + SB_TERMINAL_DISPLAY_SESSIONS + SB_L2_QUIET_SESSIONS + 1
 
 # Market regime (one market-wide input to combine): QQQ at least this many percent below its EMA21
 SB_REGIME_SYMBOL = "QQQ"
@@ -135,8 +142,9 @@ def _below_ema_pct(close: pd.Series, span: int) -> float | None:
 
 def add_short_bursts_indicators(df: pd.DataFrame, now: datetime | None = None) -> pd.DataFrame:
     """Completed sessions of the last SB_HISTORY_MONTHS months with: daily sb_k, sb_k_prev,
-    sb_roc_pct, sb_atr_pct, and - the same value on every row, only the last row is ever
-    read - the weekly readings (sb_wk_k, sb_wk_d, sb_wk_bars, sb_wk_last), the EMA distances
+    sb_k_prev2, sb_roc_pct, sb_atr_pct, and - the same value on every row, only the last row is ever
+    read - the weekly readings (sb_wk_k and the two weeks before it, sb_wk_k2 and sb_wk_k3; sb_wk_d,
+    sb_wk_bars, sb_wk_last, and sb_wk_end, that week's last trading day), the EMA distances
     (sb_dist_ema*_pct, negative below the EMA), sb_below_ema21_pct (positive below) and
     sb_partial_dropped. Returns an empty frame when no completed session is left."""
     df = df.copy().sort_values("date").reset_index(drop=True)
@@ -151,17 +159,25 @@ def add_short_bursts_indicators(df: pd.DataFrame, now: datetime | None = None) -
 
     df["sb_k"], _d = stochastic(df, *SB_STOCH)
     df["sb_k_prev"] = df["sb_k"].shift(1)
+    df["sb_k_prev2"] = df["sb_k"].shift(2)
     df["sb_roc_pct"] = 100 * (df["close"] / df["close"].shift(SB_ROC_SESSIONS) - 1)
     df["sb_atr_pct"] = 100 * atr(df, SB_ATR_N) / df["close"]
 
     weekly = completed_weekly(df)
-    broadcast = {"sb_wk_bars": len(weekly), "sb_wk_k": None, "sb_wk_d": None, "sb_wk_last": None}
+    broadcast = {
+        "sb_wk_bars": len(weekly), "sb_wk_k": None, "sb_wk_k2": None, "sb_wk_k3": None, "sb_wk_d": None,
+        "sb_wk_last": None, "sb_wk_end": None,
+    }
     if len(weekly):
         wk_k, wk_d = stochastic(weekly, *SB_STOCH)
+        friday = _naive_dates(weekly["date"]).iloc[-1]
         broadcast.update(
-            sb_wk_k=wk_k.iloc[-1], sb_wk_d=wk_d.iloc[-1],
-            sb_wk_last=_naive_dates(weekly["date"]).iloc[-1].strftime("%Y-%m-%d"),
+            sb_wk_k=wk_k.iloc[-1], sb_wk_d=wk_d.iloc[-1], sb_wk_last=friday.strftime("%Y-%m-%d"),
+            sb_wk_end=last_trading_day_of_week(friday.date()).isoformat(),
         )
+        for back, name in ((2, "sb_wk_k2"), (3, "sb_wk_k3")):
+            if len(wk_k) >= back:
+                broadcast[name] = wk_k.iloc[-back]
     for span in SB_EMA_SPANS:
         broadcast[f"sb_dist_ema{span}_pct"] = _ema_distance_pct(df["close"], span)
     broadcast["sb_below_ema21_pct"] = _below_ema_pct(df["close"], 21)
@@ -169,53 +185,3 @@ def add_short_bursts_indicators(df: pd.DataFrame, now: datetime | None = None) -
     for key, value in broadcast.items():
         df[key] = value
     return df
-
-
-# L1's inputs as they stood on each of the last SB_L2_LOOKBACK_SESSIONS sessions (L2's input)
-HISTORY_COLUMNS = (
-    "sb_h_wk_bars", "sb_h_wk_d", "sb_h_atr_pct", "sb_h_below_ema21_pct", "sb_h_roc_pct", "sb_h_k",
-)
-_HISTORY_SOURCES = ("sb_wk_bars", "sb_wk_d", "sb_atr_pct", "sb_below_ema21_pct", "sb_roc_pct", "sb_k")
-
-
-def prior_low(low: pd.Series) -> pd.Series:
-    """For each session, the lowest Low of the SB_PRIOR_LOW_SESSIONS sessions before it - the session
-    itself excluded. NaN until that many earlier sessions exist."""
-    return low.shift(1).rolling(SB_PRIOR_LOW_SESSIONS).min()
-
-
-def add_short_bursts_history(df: pd.DataFrame, now: datetime | None = None) -> pd.DataFrame:
-    """add_short_bursts_indicators plus, on each of the last SB_L2_LOOKBACK_SESSIONS rows, the L1
-    inputs (sb_h_*) exactly as that session's own run would have seen them: the bars up to that
-    session only, the last week counted only if it was complete by then. Nothing after a session
-    leaks into its values, so an arm day is never moved back by later data. Earlier rows hold NaN.
-
-    Also adds L2's own inputs on every row: daily sb_d, sb_atr (Wilder ATR14, in price) and
-    sb_prior_low. All three only ever read a row and the rows before it. Everything else in the frame
-    is the L1 output, unchanged."""
-    now = now or now_et()
-    out = add_short_bursts_indicators(df, now)
-    if out.empty:
-        return out
-    n = len(out)
-    first = max(0, n - SB_L2_LOOKBACK_SESSIONS)
-    # The completed sessions with no history trim: a session's own run trimmed relative to that
-    # session, so each prefix below is trimmed the same way (inside add_short_bursts_indicators).
-    done = completed_sessions(df.sort_values("date").reset_index(drop=True), now)
-    offset = len(done) - n  # rows of `done` before the first row of `out`
-    last_date = _naive_dates(out["date"]).iloc[-1]
-    # A clock two days past the newest bar, so every row of a prefix counts as a finished session.
-    later = datetime(last_date.year, last_date.month, last_date.day, 12, tzinfo=ZoneInfo(SB_MARKET_TZ)) + timedelta(days=2)
-    history = {name: [float("nan")] * n for name in HISTORY_COLUMNS}
-    for i in range(first, n):
-        # The newest session is the L1 output itself; an older one is recomputed on its prefix.
-        asof = out.iloc[-1] if i == n - 1 else add_short_bursts_indicators(done.iloc[: offset + i + 1], later).iloc[-1]
-        for name, source in zip(HISTORY_COLUMNS, _HISTORY_SOURCES):
-            value = asof[source]
-            history[name][i] = float("nan") if value is None else value
-    for name, values in history.items():
-        out[name] = pd.Series(values, index=out.index, dtype="float64")
-    out["sb_d"] = stochastic(out, *SB_STOCH)[1]
-    out["sb_atr"] = atr(out, SB_ATR_N)
-    out["sb_prior_low"] = prior_low(out["low"])
-    return out

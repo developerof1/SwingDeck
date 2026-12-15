@@ -43,12 +43,13 @@ def et(text: str) -> datetime:
 # --- rule-level: the derived columns set by hand -------------------------------------------
 
 def row_df(**changes) -> pd.DataFrame:
-    """One completed session that passes all four L1 gates (tier B, no capitulation); override
-    to vary. sb_below_ema21_pct is positive when the close is below EMA21."""
+    """One completed session that passes all five L1 gates (tier B, no capitulation, a rise in
+    both timeframes); override to vary. sb_below_ema21_pct is positive when the close is below EMA21."""
     row = {
-        "date": pd.Timestamp("2026-11-27"), "close": 50.0,
+        "date": pd.Timestamp("2026-11-27"), "close": 50.0, "high": 51.0, "low": 49.0, "volume": 1_000_000,
         "sb_wk_bars": 40, "sb_wk_k": 22.0, "sb_wk_d": 20.0,
-        "sb_k": 40.0, "sb_k_prev": 35.0,
+        "sb_k": 40.0, "sb_k_prev": 35.0, "sb_k_prev2": 34.0,
+        "sb_wk_k2": 19.0, "sb_wk_k3": 18.0, "sb_wk_end": "2026-11-27",
         "sb_roc_pct": -2.0, "sb_atr_pct": 4.0, "sb_below_ema21_pct": 7.0,
         "sb_wk_last": "2026-11-27", "sb_partial_dropped": False,
         "sb_dist_ema21_pct": -7.0, "sb_dist_ema50_pct": -8.0, "sb_dist_ema200_pct": -15.0,
@@ -76,28 +77,36 @@ def test_weekly_gate_boundary_is_strictly_below_50(wk_d, expected):
     assert result.diagnostics["sb_weekly_gate"] is (expected == L1_PASS)
 
 
-# R1 rule 4: daily K below 50, whatever its direction. The V1 turn clause is gone, so the V1
-# cases "K between 30 and 50, falling" and "K between 30 and 50, unchanged" (both FAIL in V1)
-# now PASS; "K <= 30" cases pass either way.
+# R1 rule 4: daily K below 50. Since R2 the direction matters too (rule 5), so every case here has a
+# turn in its setup - k_prev2 is chosen to make a falling or flat K a deceleration - and only the daily
+# gate decides. R1's "K between 30 and 50, falling" (no turn) is superseded: see the fixture below.
 @pytest.mark.parametrize(
-    "name, k, k_prev, expected",
+    "name, k, k_prev, k_prev2, expected",
     [
-        ("K >= 50 (above), rising", 55.0, 45.0, L1_FAIL),
-        ("K >= 50 (above), falling", 55.0, 65.0, L1_FAIL),
-        ("K == 50 exactly, rising", 50.0, 45.0, L1_FAIL),
-        ("K == 50 exactly, falling", 50.0, 55.0, L1_FAIL),
-        ("K 49.99, falling", 49.99, 55.0, L1_PASS),
-        ("K 49.99, rising", 49.99, 45.0, L1_PASS),
-        ("K between 30 and 50, falling", 40.0, 45.0, L1_PASS),
-        ("K between 30 and 50, rising", 40.0, 35.0, L1_PASS),
-        ("K between 30 and 50, unchanged", 40.0, 40.0, L1_PASS),
-        ("K just above 30, falling", 30.01, 35.0, L1_PASS),
-        ("K <= 30 and falling", 25.0, 28.0, L1_PASS),
-        ("K missing", float("nan"), 30.0, L1_FAIL),
+        ("K >= 50 (above), rising", 55.0, 45.0, 44.0, L1_FAIL),
+        ("K >= 50 (above), falling", 55.0, 65.0, 90.0, L1_FAIL),
+        ("K == 50 exactly, rising", 50.0, 45.0, 44.0, L1_FAIL),
+        ("K == 50 exactly, falling", 50.0, 55.0, 70.0, L1_FAIL),
+        ("K 49.99, falling but slowing", 49.99, 55.0, 70.0, L1_PASS),
+        ("K 49.99, rising", 49.99, 45.0, 44.0, L1_PASS),
+        ("K between 30 and 50, falling but slowing", 40.0, 45.0, 57.0, L1_PASS),
+        ("K between 30 and 50, rising", 40.0, 35.0, 34.0, L1_PASS),
+        ("K between 30 and 50, unchanged after a fall", 40.0, 40.0, 45.0, L1_PASS),
+        ("K just above 30, falling but slowing", 30.01, 35.0, 46.0, L1_PASS),
+        ("K <= 30, falling but slowing", 25.0, 28.0, 36.0, L1_PASS),
+        ("K missing", float("nan"), 30.0, 29.0, L1_FAIL),
     ],
 )
-def test_daily_gate_cases(name, k, k_prev, expected):
-    assert state(sb_k=k, sb_k_prev=k_prev) == expected, name
+def test_daily_gate_cases(name, k, k_prev, k_prev2, expected):
+    assert state(sb_k=k, sb_k_prev=k_prev, sb_k_prev2=k_prev2) == expected, name
+
+
+def test_daily_k_45_and_falling_with_no_turn_anywhere_fails_on_turn():
+    """Replaces R1's "daily K between 30 and 50 and falling must pass"."""
+    result = evaluate_stock("XYZ", row_df(
+        sb_k=45.0, sb_k_prev=48.0, sb_k_prev2=51.0, sb_wk_k=22.0, sb_wk_k2=26.0, sb_wk_k3=30.0,
+    ))
+    assert result.l1_state == L1_FAIL and result.diagnostics["fail_reasons"] == ["turn"]
 
 
 # R1 rule 2: ATR% at or above 3.0.
@@ -375,6 +384,10 @@ def test_capitulation_at_exactly_minus_15_percent_through_real_prices(last, tagg
 
 def test_capitulation_does_not_veto_a_passing_name():
     df = indicators("2026-11-27", 300, "2026-11-30T10:00", closes=roc_closes(80.0))
+    # R2: these prices are still falling, so a turn is set by hand to leave capitulation alone under test.
+    for column, value in (("sb_k_prev2", 5.0), ("sb_k_prev", 5.0), ("sb_k", 8.0),
+                          ("sb_wk_k3", 5.0), ("sb_wk_k2", 5.0), ("sb_wk_k", 8.0)):
+        df[column] = value
     result = evaluate_stock("XYZ", df)
     assert result.capitulation is True and result.l1_state == L1_PASS
 

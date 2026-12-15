@@ -182,3 +182,57 @@ With an L1 run longer than the 60-session lookback and no fire, the arm day is t
 
 ## Not run
 The note's "expected results on the CSVs" check: the 19 daily CSVs are not in the repo.
+
+---
+
+# L1 R2 as built (2026-12-14): the stochastic turn
+
+Change note: `Short_Bursts_L1_ChangeNote_R2_2026-12-14.md` (same folder). It adds L1 rule 5 and changes nothing else in the four level gates. Where it differs from R1, or from the "L2 does not re-check" wording above, it wins.
+
+## Rule, as built
+- **Daily turn:** on the last completed session, `rise` if K is up at least 2.0, else `decel` if K fell at least 1.0 the session before and today's change is at least half that decline smaller (flat and rising included), else `none`.
+- **Weekly turn:** the same on the K of the last three completed weeks.
+- **Gate:** `turn_ok` needs both timeframes (`SB_L1_TURN_TIMEFRAMES = "both"`; `"either"` needs one). Fail reason `turn`, last in the list.
+- Nothing is stored between nights; every value comes from the completed bars of the evaluated session.
+
+## Config (top of `gates.py`)
+`SB_L1_TURN_TIMEFRAMES` "both", `SB_L1_TURN_RISE_MIN_PTS` 2.0, `SB_L1_TURN_DECEL_RATIO` 0.5, `SB_L1_TURN_DECEL_MIN_PRIOR_PTS` 1.0, `SB_L1_TURN_DECIMALS` 6 (the note's rounding before comparing). Separate from L2's `SB_K_RISE_MIN_PTS` (1.0).
+
+## Logged fields (in `diagnostics`, all null when NOT_EVALUABLE)
+`sb_daily_k_prev2, sb_daily_dk_now, sb_daily_dk_prev, sb_daily_turn_type, sb_weekly_k_1, sb_weekly_k_2, sb_weekly_k_3, sb_weekly_dk_now, sb_weekly_dk_prev, sb_weekly_turn_type, sb_weekly_week_end_date, sb_turn_ok, sb_turn_source`. `sb_weekly_week_end_date` is the week's last trading day (a Thursday before a Friday holiday); the older `sb_last_week` still names the week's Friday.
+
+## Defaults I chose where the note was silent
+- "Any K needed is unavailable" is read literally: if any of the six is missing, both turn types are null (also in `either` mode) and `sb_turn_source` is `none`.
+- The new fields take the `sb_` prefix, like `sb_daily_k`.
+
+## Not run
+The note's expected results on the 18 CSVs: the files are not in the repo or on this machine's usual folders. No live run yet.
+
+---
+
+# L2 R2 as built (2026-12-14): stateless seller exhaustion
+
+Change note: `Short_Bursts_L2_ChangeNote_R2_2026-12-14.md` (same folder). It replaces every L2, combine, lifecycle, events-file and row-text description above this section.
+
+## Rules, as built
+- L2 runs only on an L1 PASS. Three buckets, any one passing = PASS (`SB_L2_EXHAUST_MODE` "or"; also "2of3", "and"): volume (3 latest down days' average over that of all down days in 20 sessions <= 0.70), range (3-session mean true range / ATR14 <= 0.70), close position (3-session mean of (C-L)/(H-L) >= 0.45).
+- Nothing is carried between nights. No arm or fire day, episode, burst low, target or board lifetime.
+- **Status (interim):** PASS + stretch tier A = Qualified, tier B = Developing, else Monitored. Conviction High if QQQ is weak today, else Moderate; only on an L2 PASS.
+- **Row (interim):** `Oversold {glyph} (deep|shallow[, capitulation]) Exhaustion {glyph} (buckets) | Conviction: X`. Qualified and Developing sort High before Moderate, then ticker.
+
+## Where it lives
+`l2.py` (buckets), `combine.py`, `status_mapping.py`, config `SB_L2_*` at the top of `gates.py`. `events.py` and the per-session L1 history are deleted; `results/short_bursts_events.csv` is no longer written and is kept as history.
+
+## Logged fields
+`sb_l2_result, sb_l2_pass_reasons, sb_exhaust_mode, sb_vol_ratio, sb_vol_pass, sb_vol_recent_n_actual, sb_vol_total_down_days, sb_range_ratio, sb_range_pass, sb_cpr_avg, sb_cpr_pass, sb_qqq_weak, sb_qqq_below_ema21_pct, sb_qqq_today_below_ema21_pct (read by the header), sb_conviction, sb_status`. Row level: `l2_result` replaces `l2_state`.
+
+## Decisions and defaults
+- **Volume, Satwik 2026-12-14:** always the 3 latest down days. The note's "only 2 recent in the window" case cannot occur with prices (4 down days in the window always include the 3 latest), so fixture 5 feeds the ratio function directly.
+- Volume is not evaluable if the average down-day volume is zero.
+- Boundaries carry a 1e-9 tolerance (2.10 / 3.00 computes as just over 0.70); ratios are logged to 4 decimals.
+- `sb_qqq_weak` is logged on every row. L1 failing reads `Exhaustion -` (fixture 38), not the failed glyph.
+- In "2of3" or "and" mode a FAIL row still reads "(none passing)" even if one bucket passed, as the note words it.
+
+## Not run
+No comparison against the 18 CSVs, and no live run yet.
+
