@@ -12,6 +12,12 @@
       "ticker": "LEU",
       "pinned_at": "2026-12-16T02:22Z",
       "pinned_group": "qualified"
+    },
+    {
+      "setup": "short_bursts",
+      "ticker": "INTC",
+      "pinned_at": "2026-12-16T17:42Z",
+      "pinned_group": "qualified"
     }
   ]
 }
