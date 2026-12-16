@@ -1,7 +1,7 @@
 """Short Bursts, wrapped behind the Setup interface (src/setups/base.py). Long side, ultra-short holds
 (days): L1 the gate (docs/Short_Bursts_L1_Spec.md, change notes R1 and R2), L2 the confirmation -
-seller exhaustion (docs/Short_Bursts_L2_ChangeNote_R2_2026-12-14.md) - and combine (conviction,
-status). Every run evaluates tonight's completed bars afresh; nothing is carried between nights.
+seller exhaustion (docs/Short_Bursts_L2_ChangeNote_R2_2026-12-14.md) - and combine (status;
+QQQ is an informational label). Every run evaluates tonight's completed bars afresh; nothing is carried between nights.
 
 Independent of Momentum Continuation: no import from that package, no shared columns, rows or
 config. The chain is L1 gate -> L2 confirmation -> combine; the QQQ regime is one market-wide
@@ -31,7 +31,7 @@ def add_indicators(df):
 def serialize(result: ShortBurstsResult) -> dict:
     """The per-ticker row fields this setup owns - ticker/name are generic and attached by
     refresh_job.py itself. L1's own fields keep their names; L2 and combine live in `diagnostics`
-    (sb_* keys), with the L2 result, conviction and status also at the top level."""
+    (sb_* keys), with the L2 result, QQQ label and status also at the top level."""
     l1 = result.l1
     return {
         "status": result.status,
@@ -39,7 +39,7 @@ def serialize(result: ShortBurstsResult) -> dict:
         "evaluated_session": l1.evaluated_session,
         "l1_state": l1.l1_state,
         "l2_result": result.l2.result,
-        "conviction": result.conviction,
+        "qqq_display": result.qqq_display,
         "capitulation": l1.capitulation,
         "roc_warning": l1.roc_warning,  # V1's name for the same value, kept as an alias
         "flags": l1.flags,

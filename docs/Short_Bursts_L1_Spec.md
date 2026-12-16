@@ -217,14 +217,16 @@ Change note: `Short_Bursts_L2_ChangeNote_R2_2026-12-14.md` (same folder). It rep
 ## Rules, as built
 - L2 runs only on an L1 PASS. Three buckets, any one passing = PASS (`SB_L2_EXHAUST_MODE` "or"; also "2of3", "and"): volume (3 latest down days' average over that of all down days in 20 sessions <= 0.70), range (3-session mean true range / ATR14 <= 0.70), close position (3-session mean of (C-L)/(H-L) >= 0.45).
 - Nothing is carried between nights. No arm or fire day, episode, burst low, target or board lifetime.
-- **Status (interim):** PASS + stretch tier A = Qualified, tier B = Developing, else Monitored. Conviction High if QQQ is weak today, else Moderate; only on an L2 PASS.
-- **Row (interim):** `Oversold {glyph} (deep|shallow[, capitulation]) Exhaustion {glyph} (buckets) | Conviction: X`. Qualified and Developing sort High before Moderate, then ticker.
+- **Status (interim):** PASS + stretch tier A = Qualified, tier B = Developing, else Monitored.
+- **QQQ segment (replaces the Conviction label, Satwik 2026-12-15, per the note):** an independent check, as of today, informational only - it never moves a row between buckets. `QQQ ✓ (weak)` when QQQ is >= 2.0% below its EMA21, `QQQ ✕ (neutral)` when not, `QQQ – (n/a)` when the regime is unknown. Shown on Qualified and Developing rows only. A row stored before the label existed is read from its stored `sb_qqq_weak`.
+- **Row (interim):** `Oversold {glyph} (deep|shallow[, capitulation]) Exhaustion {glyph} (buckets) | QQQ {glyph} (weak|neutral|n/a)`. Every section sorts by ticker A to Z.
+- The first build of this note (3ba3d67) wrongly kept `Conviction: High|Moderate` and a High-before-Moderate sort; this change removes both.
 
 ## Where it lives
 `l2.py` (buckets), `combine.py`, `status_mapping.py`, config `SB_L2_*` at the top of `gates.py`. `events.py` and the per-session L1 history are deleted; `results/short_bursts_events.csv` is no longer written and is kept as history.
 
 ## Logged fields
-`sb_l2_result, sb_l2_pass_reasons, sb_exhaust_mode, sb_vol_ratio, sb_vol_pass, sb_vol_recent_n_actual, sb_vol_total_down_days, sb_range_ratio, sb_range_pass, sb_cpr_avg, sb_cpr_pass, sb_qqq_weak, sb_qqq_below_ema21_pct, sb_qqq_today_below_ema21_pct (read by the header), sb_conviction, sb_status`. Row level: `l2_result` replaces `l2_state`.
+`sb_l2_result, sb_l2_pass_reasons, sb_exhaust_mode, sb_vol_ratio, sb_vol_pass, sb_vol_recent_n_actual, sb_vol_total_down_days, sb_range_ratio, sb_range_pass, sb_cpr_avg, sb_cpr_pass, sb_qqq_weak, sb_qqq_below_ema21_pct, sb_qqq_today_below_ema21_pct (read by the header), sb_qqq_display (weak / neutral / n/a, logged on every row), sb_status`. `sb_conviction` is gone. Row level: `l2_result` replaces `l2_state`, and `qqq_display` replaces `conviction`.
 
 ## Decisions and defaults
 - **Volume, Satwik 2026-12-14:** always the 3 latest down days. The note's "only 2 recent in the window" case cannot occur with prices (4 down days in the window always include the 3 latest), so fixture 5 feeds the ratio function directly.

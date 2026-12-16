@@ -4,18 +4,20 @@ regime header and the in-section sort order. No other setup reads this file.
 
 Names on screen: Oversold = L1, Exhaustion = L2. A row is one line under the ticker and company name:
 
-    Oversold {glyph} ({stretch}) Exhaustion {glyph} ({buckets}) | Conviction: {High|Moderate}
+    Oversold {glyph} ({stretch}) Exhaustion {glyph} ({buckets}) | QQQ {glyph} ({weak|neutral|n/a})
 
 Built from the stored fields, never hard-coded. Qualified and Developing rows carry the Oversold
-bracket and the grade; Monitored rows are the two checks and the Exhaustion bracket only. The tier
-letter, the QQQ regime and the ratios are logged but never shown on a row. Glyph classes are the
+bracket and the QQQ segment; Monitored rows are the two checks and the Exhaustion bracket only. The tier
+letter and the ratios are logged but never shown on a row; QQQ is informational and never
+moves a row between buckets. Glyph classes are the
 dashboard's existing muted ones (see app.py CUSTOM_CSS): teal-green for a pass, muted orange for a
 failed check, gray for a dash.
 """
 
 from src.setups.short_bursts.combine import (
-    CONVICTION_HIGH,
-    CONVICTION_MODERATE,
+    QQQ_NA,
+    QQQ_NEUTRAL,
+    QQQ_WEAK,
     STATUS_DEVELOPING,
     STATUS_MONITORED,
     STATUS_QUALIFIED,
@@ -70,6 +72,17 @@ def _exhaustion(l1_state: str | None, diagnostics: dict) -> str:
     return f"Exhaustion {NOT_EVALUATED}"
 
 
+def _qqq(result: dict, diagnostics: dict) -> str:
+    """The QQQ segment: ✓ weak, ✕ neutral, a dash n/a. Read from the stored label; a row stored
+    before the label existed is derived from its stored sb_qqq_weak instead."""
+    label = result.get("qqq_display") or diagnostics.get("sb_qqq_display")
+    if label not in (QQQ_WEAK, QQQ_NEUTRAL):
+        weak = diagnostics.get("sb_qqq_weak")
+        label = QQQ_NA if weak is None else (QQQ_WEAK if weak else QQQ_NEUTRAL)
+    glyph = {QQQ_WEAK: PASSED, QQQ_NEUTRAL: FAILED}.get(label, NOT_EVALUATED)
+    return f"QQQ {glyph} ({label})"
+
+
 def row_text(result: dict) -> str:
     """The subtext line for one row. A missing value shows a dash, never an error."""
     diagnostics = result.get("diagnostics") or {}
@@ -79,7 +92,7 @@ def row_text(result: dict) -> str:
     checks = f"{_oversold(l1_state, diagnostics, graded)} {_exhaustion(l1_state, diagnostics)}"
     if not graded:
         return checks
-    return f"{checks} | Conviction: {result.get('conviction') or diagnostics.get('sb_conviction') or MISSING}"
+    return f"{checks} | {_qqq(result, diagnostics)}"
 
 
 # --- the regime header: one line for the whole Short Bursts area -------------------------------------
@@ -116,14 +129,6 @@ def regime_header(setup_data: dict) -> str | None:
 
 # --- ordering inside a section ------------------------------------------------------------------
 
-_CONVICTION_RANK = {CONVICTION_HIGH: 0, CONVICTION_MODERATE: 1}
-
-
 def sort_key(row: dict):
-    """Qualified and Developing: High conviction before Moderate, then ticker A to Z. Everything else
-    (Monitored): ticker. Each section sorts its own rows, so the tuple shapes never meet."""
-    ticker = row.get("ticker") or ""
-    if row.get("status") not in (STATUS_QUALIFIED, STATUS_DEVELOPING):
-        return (ticker,)
-    conviction = row.get("conviction") or (row.get("diagnostics") or {}).get("sb_conviction")
-    return (_CONVICTION_RANK.get(conviction, len(_CONVICTION_RANK)), ticker)
+    """Every section: ticker A to Z. QQQ is informational and does not order rows."""
+    return (row.get("ticker") or "",)

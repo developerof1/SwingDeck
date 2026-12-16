@@ -1,6 +1,7 @@
-"""Short Bursts combine: turns tonight's L2 result and the QQQ regime into one conviction and one
-status per ticker (the interim mapping of change note L2 R2, 2026-12-14), and composes the setup's
-whole result (`evaluate_short_bursts`, the Setup's evaluate). Pure logic, no I/O, no state.
+"""Short Bursts combine: turns tonight's L2 result into one status per ticker and reads the QQQ regime
+as an independent, informational label (the interim mapping of change note L2 R2, 2026-12-14), and
+composes the setup's whole result (`evaluate_short_bursts`, the Setup's evaluate). Pure logic, no I/O,
+no state. QQQ never affects which bucket a row lands in.
 """
 
 from dataclasses import dataclass, field
@@ -11,8 +12,9 @@ from src.setups.short_bursts.gates import SB_L2_EXHAUST_MODE, SB_QQQ_BELOW_EMA21
 from src.setups.short_bursts.l2 import L2_PASS, L2Result, evaluate_l2
 from src.setups.short_bursts.rules_engine import TIER_A, EvalResult, _finite, evaluate_stock
 
-CONVICTION_HIGH = "High"
-CONVICTION_MODERATE = "Moderate"
+QQQ_WEAK = "weak"
+QQQ_NEUTRAL = "neutral"
+QQQ_NA = "n/a"
 
 STATUS_QUALIFIED = "QUALIFIED"
 STATUS_DEVELOPING = "DEVELOPING"
@@ -21,9 +23,11 @@ STATUS_MONITORED = "MONITORED"
 REGIME_COLUMN = "sb_qqq_below_ema21_pct"
 
 
-def conviction_for(qqq_weak: bool | None) -> str:
-    """High when QQQ is weak; Moderate when it is not, or unknown (None)."""
-    return CONVICTION_HIGH if qqq_weak else CONVICTION_MODERATE
+def qqq_display_for(qqq_weak: bool | None) -> str:
+    """The QQQ label as of today: weak, neutral, or n/a when the regime is unknown (None)."""
+    if qqq_weak is None:
+        return QQQ_NA
+    return QQQ_WEAK if qqq_weak else QQQ_NEUTRAL
 
 
 def status_for(l2_result: str, stretch_tier: str | None) -> str:
@@ -46,7 +50,7 @@ def _regime_today(df: pd.DataFrame) -> float | None:
 class ShortBurstsResult:
     l1: EvalResult
     l2: L2Result
-    conviction: str | None = None
+    qqq_display: str = QQQ_NA
     qqq_weak: bool | None = None
     qqq_below_ema21_pct: float | None = None
     status: str = STATUS_MONITORED
@@ -56,7 +60,7 @@ class ShortBurstsResult:
 def combine(l1: EvalResult, l2: L2Result, df: pd.DataFrame) -> ShortBurstsResult:
     pct = _regime_today(df)
     weak = None if pct is None else pct >= SB_QQQ_BELOW_EMA21_MIN_PCT
-    conviction = conviction_for(weak) if l2.result == L2_PASS else None  # graded as of today
+    qqq_display = qqq_display_for(weak)  # as of today; informational, never moves a row between buckets
     status = status_for(l2.result, l1.diagnostics.get("stretch_tier"))
 
     diagnostics = {
@@ -75,11 +79,11 @@ def combine(l1: EvalResult, l2: L2Result, df: pd.DataFrame) -> ShortBurstsResult
         "sb_qqq_weak": weak,
         "sb_qqq_below_ema21_pct": pct,
         "sb_qqq_today_below_ema21_pct": pct,  # the dashboard's regime header reads this one
-        "sb_conviction": conviction,
+        "sb_qqq_display": qqq_display,
         "sb_status": status,
     }
     return ShortBurstsResult(
-        l1=l1, l2=l2, conviction=conviction, qqq_weak=weak, qqq_below_ema21_pct=pct, status=status,
+        l1=l1, l2=l2, qqq_display=qqq_display, qqq_weak=weak, qqq_below_ema21_pct=pct, status=status,
         diagnostics=diagnostics,
     )
 

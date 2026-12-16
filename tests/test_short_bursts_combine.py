@@ -1,5 +1,5 @@
 """Short Bursts combine and UI (interim, change note L2 R2 2026-12-14): fixtures #27-#33 (status and
-conviction), #34-#40 (row text) and ordering, plus what that note leaves unchanged - the regime
+the QQQ segment), #34-#40 (row text) and ordering, plus what that note leaves unchanged - the regime
 header, pins, the QQQ regime feed and the dashboard rendering.
 
 Row-text fixtures feed stored field values straight into `reason_for`; combine fixtures run
@@ -22,8 +22,6 @@ from src.providers.tiingo_provider import TiingoError
 from src.setups import short_bursts
 from src.setups.short_bursts import regime
 from src.setups.short_bursts.combine import (
-    CONVICTION_HIGH,
-    CONVICTION_MODERATE,
     STATUS_DEVELOPING,
     STATUS_MONITORED,
     STATUS_QUALIFIED,
@@ -40,7 +38,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SB, MC = "short_bursts", "momentum_continuation"
 
 
-# --- #27-#33: status and conviction ----------------------------------------------------------------
+# --- #27-#33: status and the QQQ label ----------------------------------------------------------------
 
 def graded(l2_result, tier, qqq_pct, l1_state=L1_PASS):
     l1 = EvalResult(ticker="XYZ", l1_state=l1_state, evaluated_session="2026-11-27",
@@ -50,32 +48,39 @@ def graded(l2_result, tier, qqq_pct, l1_state=L1_PASS):
 
 
 @pytest.mark.parametrize(
-    "l1_state, l2_result, tier, pct, status, conviction",
+    "l1_state, l2_result, tier, pct, status, qqq_display",
     [
-        (L1_PASS, L2_PASS, "A", 3.0, STATUS_QUALIFIED, CONVICTION_HIGH),
-        (L1_PASS, L2_PASS, "A", 0.5, STATUS_QUALIFIED, CONVICTION_MODERATE),
-        (L1_PASS, L2_PASS, "B", 3.0, STATUS_DEVELOPING, CONVICTION_HIGH),
-        (L1_PASS, L2_PASS, "B", 0.5, STATUS_DEVELOPING, CONVICTION_MODERATE),
-        (L1_PASS, L2_FAIL, "A", 3.0, STATUS_MONITORED, None),
-        (L1_FAIL, L2_FAIL, "A", 3.0, STATUS_MONITORED, None),
-        (L1_PASS, L2_PASS, "A", np.nan, STATUS_QUALIFIED, CONVICTION_MODERATE),
+        (L1_PASS, L2_PASS, "A", 3.0, STATUS_QUALIFIED, "weak"),
+        (L1_PASS, L2_PASS, "A", 0.5, STATUS_QUALIFIED, "neutral"),
+        (L1_PASS, L2_PASS, "B", 3.0, STATUS_DEVELOPING, "weak"),
+        (L1_PASS, L2_PASS, "B", 0.5, STATUS_DEVELOPING, "neutral"),
+        (L1_PASS, L2_FAIL, "A", 3.0, STATUS_MONITORED, "weak"),
+        (L1_FAIL, L2_FAIL, "A", 0.5, STATUS_MONITORED, "neutral"),
+        (L1_PASS, L2_PASS, "A", np.nan, STATUS_QUALIFIED, "n/a"),
     ],
     ids=[str(n) for n in range(27, 34)],
 )
-def test_27_to_33_status_and_conviction(l1_state, l2_result, tier, pct, status, conviction):
+def test_27_to_33_status_and_qqq_label(l1_state, l2_result, tier, pct, status, qqq_display):
     result = graded(l2_result, tier, pct, l1_state)
-    assert (result.status, result.conviction) == (status, conviction)
+    assert (result.status, result.qqq_display) == (status, qqq_display)
+    assert result.diagnostics["sb_qqq_display"] == qqq_display and "sb_conviction" not in result.diagnostics
+
+
+def test_qqq_never_moves_a_row_between_buckets():
+    for pct in (3.0, 0.5, np.nan):
+        assert [graded(L2_PASS, tier, pct).status for tier in ("A", "B")] == [STATUS_QUALIFIED, STATUS_DEVELOPING]
+        assert graded(L2_FAIL, "A", pct).status == STATUS_MONITORED
 
 
 def test_not_evaluable_is_monitored():
     result = graded(L2_NOT_EVALUABLE, None, 3.0, L1_NOT_EVALUABLE)
-    assert (result.status, result.conviction) == (STATUS_MONITORED, None)
+    assert result.status == STATUS_MONITORED
 
 
 NEW_FIELDS = (
     "sb_l2_result", "sb_l2_pass_reasons", "sb_exhaust_mode", "sb_vol_ratio", "sb_vol_pass",
     "sb_vol_recent_n_actual", "sb_vol_total_down_days", "sb_range_ratio", "sb_range_pass", "sb_cpr_avg",
-    "sb_cpr_pass", "sb_qqq_weak", "sb_qqq_below_ema21_pct", "sb_conviction", "sb_status",
+    "sb_cpr_pass", "sb_qqq_weak", "sb_qqq_below_ema21_pct", "sb_qqq_display", "sb_status",
 )
 REMOVED_FIELDS = (
     "l2_state", "arm_date", "fire_date", "sessions_arm_to_fire", "sessions_since_fire", "arm_age", "burst_low",
@@ -93,6 +98,8 @@ def test_the_stored_row_has_the_new_fields_and_none_of_the_old_ones():
     assert stored["diagnostics"]["sb_exhaust_mode"] == "or"
     assert [n for n in NEW_FIELDS if n not in stored["diagnostics"]] == []
     assert [n for n in REMOVED_FIELDS if f"sb_{n}" in stored["diagnostics"]] == []
+    assert "conviction" not in stored and "sb_conviction" not in stored["diagnostics"]
+    assert stored["qqq_display"] == stored["diagnostics"]["sb_qqq_display"] in ("weak", "neutral", "n/a")
     json.dumps(stored, allow_nan=False)
 
 
@@ -116,12 +123,12 @@ def plain_text(html: str) -> str:
     return re.sub(r"<[^>]+>", "", html)
 
 
-def row(status, l2, conviction=None, l1=L1_PASS, ticker="AAA", reasons=(), tier=None, capitulation=False) -> dict:
+def row(status, l2, qqq=None, l1=L1_PASS, ticker="AAA", reasons=(), tier=None, capitulation=False) -> dict:
     """A stored row from field values only."""
     return {
-        "ticker": ticker, "status": status, "l1_state": l1, "l2_result": l2, "conviction": conviction,
+        "ticker": ticker, "status": status, "l1_state": l1, "l2_result": l2, "qqq_display": qqq,
         "diagnostics": {
-            "sb_l2_result": l2, "sb_l2_pass_reasons": list(reasons), "sb_conviction": conviction,
+            "sb_l2_result": l2, "sb_l2_pass_reasons": list(reasons), "sb_qqq_display": qqq,
             "stretch_tier": tier, "capitulation": capitulation,
         },
     }
@@ -129,16 +136,16 @@ def row(status, l2, conviction=None, l1=L1_PASS, ticker="AAA", reasons=(), tier=
 
 EXAMPLES = {
     "34": (
-        row(STATUS_QUALIFIED, L2_PASS, "High", reasons=["volume", "cpr"], tier="A", capitulation=True),
-        "Oversold ✓ (deep, capitulation) Exhaustion ✓ (vol, cpr) | Conviction: High",
+        row(STATUS_QUALIFIED, L2_PASS, "weak", reasons=["volume", "cpr"], tier="A", capitulation=True),
+        "Oversold ✓ (deep, capitulation) Exhaustion ✓ (vol, cpr) | QQQ ✓ (weak)",
     ),
     "35": (
-        row(STATUS_DEVELOPING, L2_PASS, "Moderate", reasons=["range"], tier="B"),
-        "Oversold ✓ (shallow) Exhaustion ✓ (range) | Conviction: Moderate",
+        row(STATUS_DEVELOPING, L2_PASS, "neutral", reasons=["range"], tier="B"),
+        "Oversold ✓ (shallow) Exhaustion ✓ (range) | QQQ ✕ (neutral)",
     ),
     "36": (
-        row(STATUS_QUALIFIED, L2_PASS, "High", reasons=["volume", "range", "cpr"], tier="A"),
-        "Oversold ✓ (deep) Exhaustion ✓ (vol, range, cpr) | Conviction: High",
+        row(STATUS_QUALIFIED, L2_PASS, "weak", reasons=["volume", "range", "cpr"], tier="A"),
+        "Oversold ✓ (deep) Exhaustion ✓ (vol, range, cpr) | QQQ ✓ (weak)",
     ),
     "37": (row(STATUS_MONITORED, L2_FAIL, tier="A"), "Oversold ✓ Exhaustion ✕ (none passing)"),
     "38": (row(STATUS_MONITORED, L2_FAIL, l1=L1_FAIL, tier="A"), "Oversold ✕ Exhaustion –"),
@@ -157,7 +164,7 @@ def test_34_to_39_row_text(stored, expected):
 def test_40_no_old_copy_and_one_line():
     for stored, _expected in EXAMPLES.values():
         html = short_bursts.reason_for(stored)[0]
-        for word in ("ARMED", "CONFIRMED", "K up", "days_left", "waiting", "floor hook", "Low", "Turn"):
+        for word in ("ARMED", "CONFIRMED", "K up", "days_left", "waiting", "floor hook", "Low", "Turn", "Conviction:", "Conviction"):
             assert word not in plain_text(html), word
         assert "\n" not in html and "<br" not in html and "<div" not in html
 
@@ -166,8 +173,20 @@ def test_missing_values_do_not_error():
     for stored in ({}, {"status": STATUS_MONITORED}, {"status": STATUS_MONITORED, "diagnostics": None}):
         assert plain_text(short_bursts.reason_for(stored)[0]) == "Oversold – Exhaustion –"
     assert plain_text(short_bursts.reason_for({"status": STATUS_QUALIFIED, "l1_state": L1_PASS})[0]) == (
-        "Oversold ✓ Exhaustion – | Conviction: –"
+        "Oversold ✓ Exhaustion – | QQQ – (n/a)"
     )
+
+
+def test_a_row_stored_before_the_label_existed_is_read_from_its_qqq_flag():
+    for weak, expected in ((True, "QQQ ✓ (weak)"), (False, "QQQ ✕ (neutral)"), (None, "QQQ – (n/a)")):
+        stored = row(STATUS_QUALIFIED, L2_PASS, reasons=["cpr"], tier="A")
+        stored["diagnostics"]["sb_qqq_weak"] = weak
+        assert plain_text(short_bursts.reason_for(stored)[0]).endswith(f"| {expected}")
+
+
+def test_the_qqq_segment_is_only_on_qualified_and_developing_rows():
+    for stored in (row(STATUS_MONITORED, L2_FAIL, "weak", tier="A"), row(STATUS_MONITORED, L2_NOT_EVALUABLE, "n/a", l1=L1_NOT_EVALUABLE)):
+        assert "QQQ" not in plain_text(short_bursts.reason_for(stored)[0])
 
 
 def test_regime_header_text():
@@ -191,12 +210,12 @@ def test_header_comes_from_the_newest_session_of_the_data():
 
 
 def test_sort_order():
-    def graded_row(ticker, conviction):
-        return row(STATUS_QUALIFIED, L2_PASS, conviction, ticker=ticker)
+    def graded_row(ticker, qqq):
+        return row(STATUS_QUALIFIED, L2_PASS, qqq, ticker=ticker)
 
-    rows = [graded_row("CCC", "Moderate"), graded_row("DDD", "High"), graded_row("AAA", "Moderate"),
-            graded_row("BBB", "High")]
-    assert [r["ticker"] for r in sorted(rows, key=sort_key)] == ["BBB", "DDD", "AAA", "CCC"]
+    rows = [graded_row("CCC", "neutral"), graded_row("DDD", "weak"), graded_row("AAA", "neutral"),
+            graded_row("BBB", "weak")]
+    assert [r["ticker"] for r in sorted(rows, key=sort_key)] == ["AAA", "BBB", "CCC", "DDD"]  # QQQ does not order
     monitored = [row(STATUS_MONITORED, L2_FAIL, ticker=t) for t in ("MMM", "AAA", "ZZZ")]
     assert [r["ticker"] for r in sorted(monitored, key=sort_key)] == ["AAA", "MMM", "ZZZ"]
 
@@ -272,9 +291,9 @@ def watchlist_tickers() -> list[str]:
     return sorted(e["ticker"] for e in data["tickers"])
 
 
-def stored_row(ticker, status, l2, conviction=None, l1=L1_PASS, **fields) -> dict:
+def stored_row(ticker, status, l2, qqq=None, l1=L1_PASS, **fields) -> dict:
     group = {STATUS_QUALIFIED: "qualified", STATUS_DEVELOPING: "developing", STATUS_MONITORED: "other"}[status]
-    made = row(status, l2, conviction, l1=l1, ticker=ticker, **fields)
+    made = row(status, l2, qqq, l1=l1, ticker=ticker, **fields)
     return {**made, "name": f"{ticker} Inc", "ui_group": group, "evaluated_session": "2026-11-27", "flags": []}
 
 
@@ -315,17 +334,17 @@ def ticker_order(at) -> list[str]:
 
 def test_dashboard_sections_follow_the_sort_order_and_show_the_header_once(tmp_path, monkeypatch):
     t = watchlist_tickers()
-    def passing(i, status, conviction):
-        return stored_row(t[i], status, L2_PASS, conviction, reasons=["cpr"], tier="A")
+    def passing(i, status, qqq):
+        return stored_row(t[i], status, L2_PASS, qqq, reasons=["cpr"], tier="A")
 
     sb_rows = [
-        passing(0, STATUS_QUALIFIED, "Moderate"), passing(2, STATUS_QUALIFIED, "High"),
-        passing(1, STATUS_QUALIFIED, "High"), passing(6, STATUS_DEVELOPING, "Moderate"),
-        passing(5, STATUS_DEVELOPING, "High"), passing(4, STATUS_DEVELOPING, "Moderate"),
-        passing(3, STATUS_DEVELOPING, "Moderate"),
+        passing(0, STATUS_QUALIFIED, "neutral"), passing(2, STATUS_QUALIFIED, "weak"),
+        passing(1, STATUS_QUALIFIED, "weak"), passing(6, STATUS_DEVELOPING, "neutral"),
+        passing(5, STATUS_DEVELOPING, "weak"), passing(4, STATUS_DEVELOPING, "neutral"),
+        passing(3, STATUS_DEVELOPING, "neutral"),
     ]
     at, _ = run_dashboard(tmp_path, monkeypatch, sb_rows)
-    assert ticker_order(at) == [t[1], t[2], t[0], t[5], t[3], t[4], t[6]]
+    assert ticker_order(at) == [t[0], t[1], t[2], t[3], t[4], t[5], t[6]]  # A to Z in each section
     html = page_html(at)
     assert html.count("QQQ 3.1% below its 21-day average - weak") == 1  # once, inside the open accordion
     # ...after Short Bursts' own header (section titles are markdown, so only the html elements are ordered here).
@@ -337,7 +356,7 @@ def test_dashboard_sections_follow_the_sort_order_and_show_the_header_once(tmp_p
 
 def test_regime_line_belongs_to_the_open_accordion(tmp_path, monkeypatch):
     t = watchlist_tickers()
-    sb_rows = [stored_row(t[0], STATUS_QUALIFIED, L2_PASS, "High", reasons=["cpr"], tier="A")]
+    sb_rows = [stored_row(t[0], STATUS_QUALIFIED, L2_PASS, "weak", reasons=["cpr"], tier="A")]
     at, _ = run_dashboard(tmp_path, monkeypatch, sb_rows)
     assert "QQQ 3.1% below its 21-day average - weak" in page_html(at)
     at.button(key=f"sd_setup_toggle_{WATCHLIST}_{SB}").click().run()  # collapse Short Bursts
@@ -394,7 +413,7 @@ def test_pins_are_kept_apart_from_mc_and_a_pinned_name_stays_when_it_turns_monit
 
 def test_pinning_a_short_bursts_row_writes_under_its_own_key(tmp_path, monkeypatch):
     t = watchlist_tickers()
-    sb_rows = [stored_row(t[0], STATUS_QUALIFIED, L2_PASS, "High", reasons=["cpr"], tier="A")]
+    sb_rows = [stored_row(t[0], STATUS_QUALIFIED, L2_PASS, "weak", reasons=["cpr"], tier="A")]
     at, store = run_dashboard(tmp_path, monkeypatch, sb_rows)
     at.button(key=f"sd_pinoff_row_{SB}_{t[0]}").click().run()
     assert not at.exception, [e.value for e in at.exception]

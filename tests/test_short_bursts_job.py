@@ -126,14 +126,14 @@ def test_job_writes_a_short_bursts_block_beside_momentum_continuation(job):
     for ticker, row in rows.items():
         assert row["status"] in group and row["ui_group"] == group[row["status"]] and row["sector"] == "S"
         assert row["evaluated_session"] == END
-        assert set(row) >= {"l1_state", "l2_result", "conviction", "capitulation", "roc_warning", "flags", "diagnostics"}
+        assert set(row) >= {"l1_state", "l2_result", "qqq_display", "capitulation", "roc_warning", "flags", "diagnostics"}
         assert "l2_state" not in row and row["roc_warning"] == row["capitulation"]  # V1's name kept as an alias
-    # status / L2 result / conviction per fixture name (QQQ is weak on every fixture session)
-    assert {t: (r["l1_state"], r["l2_result"], r["status"], r["conviction"]) for t, r in rows.items()} == {
-        "DOWN": ("FAIL", "FAIL", "MONITORED", None), "UP": ("FAIL", "FAIL", "MONITORED", None),
-        "CRASH": ("FAIL", "FAIL", "MONITORED", None), "SHORT": ("NOT_EVALUABLE", "NOT_EVALUABLE", "MONITORED", None),
-        "NEW": ("NOT_EVALUABLE", "NOT_EVALUABLE", "MONITORED", None), "DEEP": ("PASS", "PASS", "QUALIFIED", "High"),
-        "SHAL": ("PASS", "PASS", "DEVELOPING", "High"), "WEAK": ("PASS", "FAIL", "MONITORED", None),
+    # status / L2 result / QQQ label per fixture name (QQQ is weak on every fixture session)
+    assert {t: (r["l1_state"], r["l2_result"], r["status"], r["qqq_display"]) for t, r in rows.items()} == {
+        "DOWN": ("FAIL", "FAIL", "MONITORED", "weak"), "UP": ("FAIL", "FAIL", "MONITORED", "weak"),
+        "CRASH": ("FAIL", "FAIL", "MONITORED", "weak"), "SHORT": ("NOT_EVALUABLE", "NOT_EVALUABLE", "MONITORED", "weak"),
+        "NEW": ("NOT_EVALUABLE", "NOT_EVALUABLE", "MONITORED", "weak"), "DEEP": ("PASS", "PASS", "QUALIFIED", "weak"),
+        "SHAL": ("PASS", "PASS", "DEVELOPING", "weak"), "WEAK": ("PASS", "FAIL", "MONITORED", "weak"),
     }
     deep, shallow, weak = (rows[t]["diagnostics"] for t in ("DEEP", "SHAL", "WEAK"))
     assert (deep["stretch_tier"], deep["sb_l2_pass_reasons"], deep["sb_qqq_weak"]) == ("A", ["cpr"], True)
@@ -277,8 +277,8 @@ def test_dashboard_renders_short_bursts_rows_without_error(job, tmp_path, monkey
     html = "\n".join(str(h.value) for h in at.html)
     assert "Short Bursts" in html and "1 Qualified" in html and "1 Developing" in html and "6 Monitored" in html
     text = _text(html)
-    assert "Oversold ✓ (deep) Exhaustion ✓ (cpr) | Conviction: High" in text  # DEEP, Qualified
-    assert "Oversold ✓ (shallow) Exhaustion ✓ (cpr) | Conviction: High" in text  # SHAL, Developing
+    assert "Oversold ✓ (deep) Exhaustion ✓ (cpr) | QQQ ✓ (weak)" in text  # DEEP, Qualified
+    assert "Oversold ✓ (shallow) Exhaustion ✓ (cpr) | QQQ ✓ (weak)" in text  # SHAL, Developing
     assert "Oversold ✓ Exhaustion ✕ (none passing)" in text  # WEAK
     assert "Oversold ✕ Exhaustion –" in text  # DOWN, UP, CRASH
     assert "Oversold (not enough history yet) Exhaustion –" in text  # SHORT and NEW
