@@ -30,6 +30,12 @@
       "ticker": "CRDO",
       "pinned_at": "2026-12-16T19:24Z",
       "pinned_group": "qualified"
+    },
+    {
+      "setup": "short_bursts",
+      "ticker": "VRT",
+      "pinned_at": "2026-12-16T19:24Z",
+      "pinned_group": "qualified"
     }
   ]
 }
