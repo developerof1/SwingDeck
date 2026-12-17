@@ -1,9 +1,6 @@
 {
   "night_key": "2026-12-17",
   "remaining": [
-    "ABBV",
-    "ABNB",
-    "ACHR",
     "ACN",
     "ADBE",
     "ADM",
@@ -37,5 +34,5 @@
   ],
   "total": 258,
   "rotation_cursor": 80,
-  "last_batch_at": "2026-12-17T15:52+00:00"
+  "last_batch_at": "2026-12-17T15:54+00:00"
 }
