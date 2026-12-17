@@ -23,7 +23,7 @@ from src.setups.short_bursts.combine import (
     STATUS_QUALIFIED,
 )
 from src.setups.short_bursts.gates import SB_QQQ_BELOW_EMA21_MIN_PCT
-from src.setups.short_bursts.l2 import BUCKET_CPR, BUCKET_RANGE, BUCKET_VOLUME, L2_FAIL, L2_PASS
+from src.setups.short_bursts.l2 import BUCKET_CPR, BUCKET_MACD_HIST, BUCKET_RANGE, BUCKET_VOLUME, L2_FAIL, L2_PASS
 from src.setups.short_bursts.rules_engine import L1_FAIL, L1_NOT_EVALUABLE, L1_PASS, TIER_A, TIER_B
 from src.status_groups import GROUP_DEVELOPING, GROUP_OTHER, GROUP_QUALIFIED
 
@@ -46,7 +46,7 @@ FAILED = _glyph("sd-check-fail", "✕")
 NOT_EVALUATED = _glyph("sd-check-none", MISSING)
 
 # Each L2 bucket's short name on a row.
-_BUCKET_WORDS = {BUCKET_VOLUME: "vol", BUCKET_RANGE: "range", BUCKET_CPR: "cpr"}
+_BUCKET_WORDS = {BUCKET_VOLUME: "vol", BUCKET_RANGE: "range", BUCKET_CPR: "cpr", BUCKET_MACD_HIST: "macd"}
 
 
 def _oversold(l1_state: str | None, diagnostics: dict, show_bracket: bool) -> str:

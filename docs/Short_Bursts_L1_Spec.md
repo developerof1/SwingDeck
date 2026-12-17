@@ -238,3 +238,40 @@ Change note: `Short_Bursts_L2_ChangeNote_R2_2026-12-14.md` (same folder). It rep
 ## Not run
 No comparison against the 18 CSVs, and no live run yet.
 
+
+---
+
+# L1 + L2 R3 as built (2026-12-16): stretch carry, EMA proximity path, MACD histogram bucket
+
+Change note: `Short_Bursts_L1L2_ChangeNote_R3_2026-12-16.md` (same folder). It is additive: the R2 gates, turn, three buckets, combine and row text stand; where this note adds to a rule, it wins.
+
+## Rules, as built
+- **Max Stretch Carry (L1 rule 3, Path A):** `peak_below_ema21_pct` is the largest below-EMA21 percent over the last `SB_L1_STRETCH_CARRY_SESSIONS` (10) completed sessions, tonight included, each session against the EMA21 as of that session. Path A passes at `effective_below_ema21_pct = max(today, peak) >= 6.0`; the stretch tier (A at >= 8.0 or capitulation) also reads the effective value. Recomputed from the bars every night. `below_ema21_pct` stays tonight's own value; `stretch_carried` is true when tonight alone would have failed Path A and the peak made it pass.
+- **Path B (EMA proximity):** the close within +/-3.0% (`SB_L1_EMA_PROXIMITY_PCT`, inclusive) of the weekly EMA50, weekly EMA200, daily EMA50 or daily EMA200, on tonight's close only (no carry). The stretch gate passes on A or B; `stretch` is a fail reason only when neither holds. Path B alone is tier B, **except in capitulation, which still gives tier A (Satwik, 2026-12-16; the note says B)**. `l1_path` is `A`, `B`, `A+B`, or null.
+- **MACD bucket (L2, 4th):** weekly MACD(12,26,9) histogram of the last 3 completed weeks: `H[W3] < 0`, `H[W2] > H[W3]`, `H[W1] > H[W2]`, all strict. Joins the same `SB_L2_EXHAUST_MODE` as `macd_hist` in `sb_l2_pass_reasons`, shown as `macd` on the row (`Exhaustion ✓ (vol, macd)`). Not evaluable (counts as not passing) with fewer than `SB_L2_MACD_MIN_WEEKS` completed weekly closes.
+
+## Config (top of `gates.py`)
+`SB_L1_STRETCH_CARRY_SESSIONS` 10, `SB_L1_EMA_PROXIMITY_PCT` 3.0, `SB_WEEKLY_EMA_SPANS` (50, 200), `SB_L2_MACD_PARAMS` (12, 26, 9), `SB_L2_MACD_HIST_WEEKS` 3, `SB_L2_MACD_MIN_WEEKS` 36 (derived: 26 + 9 - 1 + 2). No existing value changed.
+
+## Logged fields (in `diagnostics`)
+`peak_below_ema21_pct, effective_below_ema21_pct, stretch_carried, weekly_ema50_dist_pct, weekly_ema200_dist_pct, daily_ema50_dist_pct, daily_ema200_dist_pct, ema_proximity_pass, ema_proximity_emas, l1_path, macd_hist_w1, macd_hist_w2, macd_hist_w3, macd_hist_pass`. Names are the note's (no `sb_` prefix). `daily_ema*_dist_pct` repeat `sb_dist_ema50_pct` / `sb_dist_ema200_pct` (kept) rounded to 2 decimals. Nothing was removed. The weekly distances and the three histogram bars are logged on every evaluable row; `macd_hist_pass` only when L1 passes, like the other buckets.
+
+## Decisions (Satwik, 2026-12-16)
+- **Weekly EMA200 is never computable:** the shared fetch is 750 calendar days (~107 weeks) and a 200-week EMA needs ~4 years. Accepted as null; Path B effectively uses three EMAs until the fetch is lengthened (not done: the note forbids touching the shared fetch).
+- **Capitulation keeps tier A on a Path-B-only row** (above).
+- **Weekly warm-up:** the weekly EMA50/EMA200 and the MACD are computed from every fetched completed session (~107 weeks), not the 15-month cut, so they are better converged. The existing indicators stay on the 15-month frame.
+- **No queue reset** this time (Satwik): the rows update as the nightly queue drains.
+
+## Defaults I chose where the note was silent
+- A weekly EMA distance is tonight's daily close against the EMA as of the last completed week.
+- Under 21 sessions the EMA21 is not warmed up (the existing rule), so the carry window only counts warmed-up sessions. S6 ("3 sessions") therefore yields null, not a 3-session peak; with 23 sessions it uses the 3 warmed-up ones. L1 is NOT_EVALUABLE at that depth anyway.
+- `SB_L2_MACD_MIN_WEEKS`: a 3-bar histogram read needs 36 weekly closes. `"2of3"` still needs 2 and `"and"` needs all 4 when the fourth bucket is in play (live mode is `or`).
+- The proximity test reads the unrounded distances, not the 2-decimal logged copies.
+- Fixture I1's title says Qualified but its expected result says Developing; Developing is built (Path B is tier B).
+
+## Known effects
+- **The carry can promote a row's tier:** a name 6-8% below EMA21 tonight, with a deeper reading in the last 10 sessions, is now tier A (Qualified) where R2 gave tier B (Developing). The note's I5 says the rules "can only add passes"; tier promotion is the one exception. The job-test name SHAL moved from Developing to Qualified this way (tonight 7.1%, peak 12.4% three sessions back).
+
+## Not run
+- Live run: no Tiingo key locally. The job was exercised through `tests/test_short_bursts_job.py` with stubbed prices only.
+- No comparison against the live ILMN / QCOM / STX / WDC / ARM / AMD cases from the note's "Why".

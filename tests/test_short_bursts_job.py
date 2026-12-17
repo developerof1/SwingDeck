@@ -128,16 +128,18 @@ def test_job_writes_a_short_bursts_block_beside_momentum_continuation(job):
         assert row["evaluated_session"] == END
         assert set(row) >= {"l1_state", "l2_result", "qqq_display", "capitulation", "roc_warning", "flags", "diagnostics"}
         assert "l2_state" not in row and row["roc_warning"] == row["capitulation"]  # V1's name kept as an alias
-    # status / L2 result / QQQ label per fixture name (QQQ is weak on every fixture session)
+    # status / L2 result / QQQ label per fixture name (QQQ is weak on every fixture session). SHAL was Developing
+    # before R3: tonight it is 7.1% below EMA21, but the carried peak (12.4%, three sessions back) makes it tier A.
     assert {t: (r["l1_state"], r["l2_result"], r["status"], r["qqq_display"]) for t, r in rows.items()} == {
         "DOWN": ("FAIL", "FAIL", "MONITORED", "weak"), "UP": ("FAIL", "FAIL", "MONITORED", "weak"),
         "CRASH": ("FAIL", "FAIL", "MONITORED", "weak"), "SHORT": ("NOT_EVALUABLE", "NOT_EVALUABLE", "MONITORED", "weak"),
         "NEW": ("NOT_EVALUABLE", "NOT_EVALUABLE", "MONITORED", "weak"), "DEEP": ("PASS", "PASS", "QUALIFIED", "weak"),
-        "SHAL": ("PASS", "PASS", "DEVELOPING", "weak"), "WEAK": ("PASS", "FAIL", "MONITORED", "weak"),
+        "SHAL": ("PASS", "PASS", "QUALIFIED", "weak"), "WEAK": ("PASS", "FAIL", "MONITORED", "weak"),
     }
     deep, shallow, weak = (rows[t]["diagnostics"] for t in ("DEEP", "SHAL", "WEAK"))
     assert (deep["stretch_tier"], deep["sb_l2_pass_reasons"], deep["sb_qqq_weak"]) == ("A", ["cpr"], True)
-    assert (shallow["stretch_tier"], shallow["sb_l2_pass_reasons"]) == ("B", ["cpr"])
+    assert (shallow["stretch_tier"], shallow["sb_l2_pass_reasons"]) == ("A", ["cpr"])  # B before R3 (see above)
+    assert (shallow["below_ema21_pct"] < 8.0 <= shallow["effective_below_ema21_pct"]) and shallow["l1_path"] == "A"
     assert (weak["sb_l2_pass_reasons"], weak["sb_vol_pass"], weak["sb_range_pass"], weak["sb_cpr_pass"]) == (
         [], False, False, False
     )
@@ -173,7 +175,7 @@ def test_job_writes_the_roc_warnings_file_and_the_summary_line(job):
     assert (crash["capitulation"], crash["stretch_tier"]) == ("true", "A")
     # One summary line for the run, with the counts (SHORT and NEW are the NOT_EVALUABLE ones).
     assert out.count("[short_bursts] 8 ticker(s)") == 1
-    assert "8 ticker(s) in this batch: 1 Qualified, 1 Developing, 6 Monitored, 2 NOT_EVALUABLE;" in out
+    assert "8 ticker(s) in this batch: 2 Qualified, 0 Developing, 6 Monitored, 2 NOT_EVALUABLE;" in out
     assert "1 capitulation row(s) in short_bursts_roc_warnings.csv." in out
 
 
@@ -250,7 +252,7 @@ def test_dashboard_renders_short_bursts_rows_without_error(job, tmp_path, monkey
     for source, ticker in zip(doc["setups"][SB]["results"], names):
         rows.append({**source, "ticker": ticker, "name": f"{ticker} Inc"})
     assert {r["l1_state"] for r in rows} == {"PASS", "FAIL", "NOT_EVALUABLE"}
-    assert {r["status"] for r in rows} == {"QUALIFIED", "DEVELOPING", "MONITORED"}
+    assert {r["status"] for r in rows} == {"QUALIFIED", "MONITORED"}  # SHAL was Developing before R3 (carry makes it tier A)
 
     app_dir = tmp_path / "app"
     (app_dir / "results").mkdir(parents=True)
@@ -275,10 +277,9 @@ def test_dashboard_renders_short_bursts_rows_without_error(job, tmp_path, monkey
     assert not at.exception, [e.value for e in at.exception]
 
     html = "\n".join(str(h.value) for h in at.html)
-    assert "Short Bursts" in html and "1 Qualified" in html and "1 Developing" in html and "6 Monitored" in html
+    assert "Short Bursts" in html and "2 Qualified" in html and "6 Monitored" in html
     text = _text(html)
-    assert "Oversold ✓ (deep) Exhaustion ✓ (cpr) | QQQ ✓ (weak)" in text  # DEEP, Qualified
-    assert "Oversold ✓ (shallow) Exhaustion ✓ (cpr) | QQQ ✓ (weak)" in text  # SHAL, Developing
+    assert text.count("Oversold ✓ (deep) Exhaustion ✓ (cpr) | QQQ ✓ (weak)") == 2  # DEEP and SHAL, Qualified (SHAL was shallow/Developing before R3)
     assert "Oversold ✓ Exhaustion ✕ (none passing)" in text  # WEAK
     assert "Oversold ✕ Exhaustion –" in text  # DOWN, UP, CRASH
     assert "Oversold (not enough history yet) Exhaustion –" in text  # SHORT and NEW

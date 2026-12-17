@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 
 import pandas as pd
 
-from src.data_engine import atr, resample_ohlcv, stochastic
+from src.data_engine import atr, macd_hist, resample_ohlcv, stochastic
 from src.nyse_calendar import is_trading_day, last_trading_day_of_week
 
 # --- Config - every value tunable here, no code change needed elsewhere ---
@@ -47,7 +47,7 @@ SB_TIER_A_BELOW_EMA21_PCT = 8.0  # tier A: at least this far below EMA21, or cap
 SB_EMA_SPANS = (21, 50, 200)
 SB_ATR_N = 14
 
-# L2 confirmation: seller exhaustion, three buckets (change note L2 R2, 2026-12-14)
+# L2 confirmation: seller exhaustion (change note L2 R2, 2026-12-14; a fourth bucket, the weekly MACD histogram, in R3 below)
 SB_L2_VOL_LOOKBACK = 20  # sessions searched for down days
 SB_L2_VOL_RECENT_N = 3  # the most recent down days, compared with all down days in the window
 SB_L2_VOL_THRESHOLD = 0.70  # volume passes at or below this ratio (inclusive)
@@ -58,9 +58,21 @@ SB_L2_RANGE_THRESHOLD = 0.70  # range passes at or below this ratio (inclusive)
 SB_L2_CPR_N = 3  # sessions whose close position in the day's range is averaged
 SB_L2_CPR_THRESHOLD = 0.45  # close position passes at or above this (inclusive)
 SB_L2_FLAT_BAR_CPR = 0.5  # the close position of a bar with High == Low
-SB_L2_EXHAUST_MODE = "or"  # "or": any bucket passes L2; "2of3": two of them; "and": all three
+SB_L2_EXHAUST_MODE = "or"  # "or": any bucket passes L2; "2of3": two of them; "and": all of them (four since R3)
 SB_L2_LOG_DECIMALS = 4  # the three ratios are logged to this many decimals
 assert SB_L2_EXHAUST_MODE in ("or", "2of3", "and")
+
+# L1 R3 (change note 2026-12-16): Max Stretch Carry (rule 1) and EMA Proximity Path B (rule 2)
+SB_L1_STRETCH_CARRY_SESSIONS = 10  # the peak below-EMA21 stretch over this many completed sessions (tonight included)
+SB_L1_EMA_PROXIMITY_PCT = 3.0  # Path B: close within +/- this percent of a major EMA (inclusive)
+SB_WEEKLY_EMA_SPANS = (50, 200)  # weekly EMAs Path B reads; the daily 50 and 200 come from SB_EMA_SPANS
+
+# L2 R3: the 4th exhaustion bucket, weekly MACD histogram contraction (rule 3)
+SB_L2_MACD_PARAMS = (12, 26, 9)  # weekly MACD (fast, slow, signal)
+SB_L2_MACD_HIST_WEEKS = 3  # completed weeks of histogram bars that must each be strictly less negative than the last
+# Fewer completed weekly closes than the slow EMA plus the signal EMA plus the extra weeks compared -> not evaluable
+SB_L2_MACD_MIN_WEEKS = SB_L2_MACD_PARAMS[1] + SB_L2_MACD_PARAMS[2] - 1 + (SB_L2_MACD_HIST_WEEKS - 1)
+assert SB_L2_MACD_HIST_WEEKS == 3  # the sb_macd_h1..h3 columns and the pass rule are written for three weeks
 
 SB_PRICE_TOLERANCE = 1e-9  # so a value exactly on a boundary lands on the right side despite float rounding
 
@@ -140,13 +152,46 @@ def _below_ema_pct(close: pd.Series, span: int) -> float | None:
     return float(100 * (ema - close.iloc[-1]) / ema)
 
 
+def _peak_below_ema21_pct(close: pd.Series) -> float | None:
+    """The largest below-EMA21 percent (positive = below) over the last SB_L1_STRETCH_CARRY_SESSIONS
+    sessions, tonight's included; each session's EMA21 is the one as of that session. Sessions before
+    the EMA is warmed up (fewer than 21 closes) do not count; None if none of them does."""
+    span = 21
+    ema = close.ewm(span=span, adjust=False).mean()
+    below = (100 * (ema - close) / ema).iloc[span - 1:].iloc[-SB_L1_STRETCH_CARRY_SESSIONS:]
+    return float(below.max()) if len(below) else None
+
+
+def _weekly_readings(done: pd.DataFrame, close_now: float) -> dict:
+    """The R3 weekly readings from every completed session fetched (not the 15-month cut, so the EMAs
+    and the MACD are well warmed up): tonight's close against the weekly EMA50 and EMA200 as of the last
+    completed week (percent, positive above; None when there are fewer completed weeks than the span),
+    and the weekly MACD histogram of the last three completed weeks, newest first (None when there are
+    fewer than SB_L2_MACD_MIN_WEEKS completed weekly closes)."""
+    weekly = completed_weekly(done)
+    closes = weekly["close"] if len(weekly) else pd.Series(dtype=float)
+    out = {}
+    for span in SB_WEEKLY_EMA_SPANS:
+        out[f"sb_wk_ema{span}_dist_pct"] = (
+            None if len(closes) < span
+            else float(100 * (close_now / closes.ewm(span=span, adjust=False).mean().iloc[-1] - 1))
+        )
+    hist = [None] * SB_L2_MACD_HIST_WEEKS
+    if len(closes) >= SB_L2_MACD_MIN_WEEKS:
+        values = macd_hist(closes, *SB_L2_MACD_PARAMS)
+        hist = [float(values.iloc[-back]) for back in range(1, SB_L2_MACD_HIST_WEEKS + 1)]
+    out.update(sb_macd_h1=hist[0], sb_macd_h2=hist[1], sb_macd_h3=hist[2])
+    return out
+
+
 def add_short_bursts_indicators(df: pd.DataFrame, now: datetime | None = None) -> pd.DataFrame:
     """Completed sessions of the last SB_HISTORY_MONTHS months with: daily sb_k, sb_k_prev,
     sb_k_prev2, sb_roc_pct, sb_atr_pct, and - the same value on every row, only the last row is ever
     read - the weekly readings (sb_wk_k and the two weeks before it, sb_wk_k2 and sb_wk_k3; sb_wk_d,
     sb_wk_bars, sb_wk_last, and sb_wk_end, that week's last trading day), the EMA distances
     (sb_dist_ema*_pct, negative below the EMA), sb_below_ema21_pct (positive below) and
-    sb_partial_dropped. Returns an empty frame when no completed session is left."""
+    sb_partial_dropped, and (R3) sb_peak_below_ema21_pct, the weekly EMA50/EMA200 distances
+    (sb_wk_ema*_dist_pct) and the last three weekly MACD histogram bars (sb_macd_h1..h3, newest first). Returns an empty frame when no completed session is left."""
     df = df.copy().sort_values("date").reset_index(drop=True)
     done = completed_sessions(df, now or now_et())
     partial_dropped = len(done) < len(df)
@@ -181,6 +226,8 @@ def add_short_bursts_indicators(df: pd.DataFrame, now: datetime | None = None) -
     for span in SB_EMA_SPANS:
         broadcast[f"sb_dist_ema{span}_pct"] = _ema_distance_pct(df["close"], span)
     broadcast["sb_below_ema21_pct"] = _below_ema_pct(df["close"], 21)
+    broadcast["sb_peak_below_ema21_pct"] = _peak_below_ema21_pct(df["close"])
+    broadcast.update(_weekly_readings(done, float(df["close"].iloc[-1])))
     broadcast["sb_partial_dropped"] = partial_dropped
     for key, value in broadcast.items():
         df[key] = value

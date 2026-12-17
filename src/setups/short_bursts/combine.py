@@ -76,6 +76,7 @@ def combine(l1: EvalResult, l2: L2Result, df: pd.DataFrame) -> ShortBurstsResult
         "sb_range_pass": l2.range_pass,
         "sb_cpr_avg": l2.cpr_avg,
         "sb_cpr_pass": l2.cpr_pass,
+        "macd_hist_pass": l2.macd_hist_pass,
         "sb_qqq_weak": weak,
         "sb_qqq_below_ema21_pct": pct,
         "sb_qqq_today_below_ema21_pct": pct,  # the dashboard's regime header reads this one

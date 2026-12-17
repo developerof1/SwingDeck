@@ -2,6 +2,10 @@
 docs/Short_Bursts_L1_ChangeNote_R1_2026-12-09.md and ..._R2_2026-12-14.md). Pure logic, no I/O -
 `df` must already carry the columns from gates.add_short_bursts_indicators, completed sessions only.
 
+(R3, docs/Short_Bursts_L1L2_ChangeNote_R3_2026-12-16.md: the stretch gate passes on Path A - the larger of tonight's
+and the 10-session peak below-EMA21 percent, "Max Stretch Carry" - or Path B, the close within +/-3% of a
+weekly or daily EMA50/EMA200.)
+
 L1 is the gate: PASS if all five hold - weekly D below SB_WEEKLY_D_MAX, ATR% at or above
 SB_ATR_PCT_MIN, the close at least SB_BELOW_EMA21_MIN_PCT percent below EMA21, daily K below
 SB_DAILY_K_MAX, and the stochastic turning today (turn_fields, per SB_L1_TURN_TIMEFRAMES). FAIL
@@ -19,12 +23,14 @@ from src.setups.short_bursts.gates import (
     SB_BELOW_EMA21_MIN_PCT,
     SB_DAILY_K_MAX,
     SB_EMA_SPANS,
+    SB_L1_EMA_PROXIMITY_PCT,
     SB_L1_TURN_DECEL_MIN_PRIOR_PTS,
     SB_L1_TURN_DECEL_RATIO,
     SB_L1_TURN_DECIMALS,
     SB_L1_TURN_RISE_MIN_PTS,
     SB_L1_TURN_TIMEFRAMES,
     SB_MIN_WEEKS,
+    SB_PRICE_TOLERANCE,
     SB_ROC_CAPITULATION_PCT,
     SB_ROC_TOLERANCE_PCT,
     SB_TIER_A_BELOW_EMA21_PCT,
@@ -61,6 +67,10 @@ TURN_FIELDS = (
     "sb_weekly_turn_type", "sb_weekly_week_end_date", "sb_turn_ok", "sb_turn_source",
 )
 
+# The EMAs Path B checks, as named in `ema_proximity_emas`.
+PROXIMITY_EMAS = ("weekly_ema50", "weekly_ema200", "daily_ema50", "daily_ema200")
+PATH_A, PATH_B, PATH_AB = "A", "B", "A+B"
+
 FLAG_CAPITULATION = "CAPITULATION"
 FLAG_NOT_EVALUABLE = "NOT_EVALUABLE"
 
@@ -96,6 +106,12 @@ def _py(value):
     return value
 
 
+def _rounded(value, decimals: int):
+    """JSON-safe and rounded for the log; None when missing."""
+    value = _py(value)
+    return None if value is None else round(value, decimals)
+
+
 def _weekly_gate(wk_d) -> bool:
     """Rule 1: weekly D below SB_WEEKLY_D_MAX on the last completed week. A missing D fails."""
     return bool(_finite(wk_d) and wk_d < SB_WEEKLY_D_MAX)
@@ -110,6 +126,23 @@ def _stretch_gate(below_ema21_pct) -> bool:
     """Rule 3: the close at least SB_BELOW_EMA21_MIN_PCT percent below EMA21 (positive =
     below). A missing reading fails."""
     return bool(_finite(below_ema21_pct) and below_ema21_pct >= SB_BELOW_EMA21_MIN_PCT)
+
+
+def effective_below_ema21_pct(today, peak) -> float | None:
+    """Max Stretch Carry (R3 rule 1): the larger of tonight's below-EMA21 percent and the peak over the
+    carry window. Whichever of the two is missing is ignored; None when both are."""
+    values = [float(v) for v in (today, peak) if _finite(v)]
+    return max(values) if values else None
+
+
+def proximity_emas(distances: dict) -> list[str]:
+    """Path B (R3 rule 2): the major EMAs the close sits within SB_L1_EMA_PROXIMITY_PCT percent of, either
+    side and inclusive. `distances` maps each PROXIMITY_EMAS name to its percent distance (None when the
+    EMA could not be computed, which then never counts)."""
+    return [
+        name for name in PROXIMITY_EMAS
+        if _finite(distances.get(name)) and abs(distances[name]) <= SB_L1_EMA_PROXIMITY_PCT + SB_PRICE_TOLERANCE
+    ]
 
 
 def _daily_gate(k) -> bool:
@@ -191,6 +224,14 @@ def _logged_fields(latest) -> dict:
         **{f"sb_dist_ema{span}_pct": _py(latest.get(f"sb_dist_ema{span}_pct")) for span in SB_EMA_SPANS},
         "sb_atr_pct": _py(latest.get("sb_atr_pct")),
         "below_ema21_pct": _py(latest.get("sb_below_ema21_pct")),
+        "peak_below_ema21_pct": _rounded(latest.get("sb_peak_below_ema21_pct"), 2),
+        "weekly_ema50_dist_pct": _rounded(latest.get("sb_wk_ema50_dist_pct"), 2),
+        "weekly_ema200_dist_pct": _rounded(latest.get("sb_wk_ema200_dist_pct"), 2),
+        "daily_ema50_dist_pct": _rounded(latest.get("sb_dist_ema50_pct"), 2),
+        "daily_ema200_dist_pct": _rounded(latest.get("sb_dist_ema200_pct"), 2),
+        "macd_hist_w1": _rounded(latest.get("sb_macd_h1"), 4),
+        "macd_hist_w2": _rounded(latest.get("sb_macd_h2"), 4),
+        "macd_hist_w3": _rounded(latest.get("sb_macd_h3"), 4),
         "sb_weekly_bars": _py(latest.get("sb_wk_bars")),
         "sb_last_week": _py(latest.get("sb_wk_last")),
         "sb_partial_dropped": _py(latest.get("sb_partial_dropped")),
@@ -211,6 +252,8 @@ def evaluate_stock(ticker: str, df: pd.DataFrame) -> EvalResult:
         **_logged_fields(latest),
         "sb_weekly_gate": None, "sb_atr_gate": None, "sb_stretch_gate": None, "sb_daily_gate": None,
         "capitulation": False, "stretch_tier": None, "fail_reasons": None,
+        "effective_below_ema21_pct": None, "stretch_carried": None, "ema_proximity_pass": None,
+        "ema_proximity_emas": None, "l1_path": None,
         **dict.fromkeys(TURN_FIELDS),
     }
 
@@ -226,20 +269,35 @@ def evaluate_stock(ticker: str, df: pd.DataFrame) -> EvalResult:
         latest.get("sb_wk_k"), latest.get("sb_wk_k2"), latest.get("sb_wk_k3"),
     )
     diagnostics.update(turn, sb_weekly_week_end_date=_py(latest.get("sb_wk_end")))
+    below_today = latest.get("sb_below_ema21_pct")
+    effective = effective_below_ema21_pct(below_today, latest.get("sb_peak_below_ema21_pct"))
+    path_a = _stretch_gate(effective)
+    near = proximity_emas({  # the unrounded readings; the logged copies are rounded for display
+        "weekly_ema50": latest.get("sb_wk_ema50_dist_pct"), "weekly_ema200": latest.get("sb_wk_ema200_dist_pct"),
+        "daily_ema50": latest.get("sb_dist_ema50_pct"), "daily_ema200": latest.get("sb_dist_ema200_pct"),
+    })
+    path_b = bool(near)
     gates = {
         FAIL_WEEKLY: _weekly_gate(latest.get("sb_wk_d")),
         FAIL_ATR: _atr_gate(latest.get("sb_atr_pct")),
-        FAIL_STRETCH: _stretch_gate(latest.get("sb_below_ema21_pct")),
+        FAIL_STRETCH: path_a or path_b,
         FAIL_DAILY: _daily_gate(latest.get("sb_k")),
         FAIL_TURN: turn["sb_turn_ok"],
     }
     capitulation = _capitulation(latest.get("sb_roc_pct"))
     fail_reasons = [name for name, passed in gates.items() if not passed]
+    tier = _stretch_tier(effective, capitulation)
+    if path_b and not path_a:
+        tier = TIER_A if capitulation else TIER_B  # no deep EMA21 stretch behind it: B unless in capitulation
     diagnostics.update(
+        effective_below_ema21_pct=_rounded(effective, 2),
+        stretch_carried=bool(path_a and not _stretch_gate(below_today)),
+        ema_proximity_pass=path_b, ema_proximity_emas=near,
+        l1_path={(True, True): PATH_AB, (True, False): PATH_A, (False, True): PATH_B}.get((path_a, path_b)),
         sb_weekly_gate=gates[FAIL_WEEKLY], sb_atr_gate=gates[FAIL_ATR],
         sb_stretch_gate=gates[FAIL_STRETCH], sb_daily_gate=gates[FAIL_DAILY],
         capitulation=capitulation,
-        stretch_tier=_stretch_tier(latest.get("sb_below_ema21_pct"), capitulation),
+        stretch_tier=tier,
         fail_reasons=fail_reasons,
     )
 
