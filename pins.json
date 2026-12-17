@@ -3,12 +3,6 @@
   "pins": [
     {
       "setup": "short_bursts",
-      "ticker": "LRCX",
-      "pinned_at": "2026-12-15T23:52Z",
-      "pinned_group": "qualified"
-    },
-    {
-      "setup": "short_bursts",
       "ticker": "LEU",
       "pinned_at": "2026-12-16T02:22Z",
       "pinned_group": "qualified"
