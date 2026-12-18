@@ -22,7 +22,7 @@ Supersedes every "Stoch(14,3,3)" and the three constant names in the earlier MC 
 is already there from 54 weeks, so it now uses 48 weeks (~11 months) and asserts fewer than `L1_MIN_WEEKS`. New test file
 `tests/test_momentum_continuation_r5.py` pins the config and that the old names are gone.
 **Not run:** the acceptance-table replay (no Tiingo key locally); before/after Qualified / Developing / Monitored counts.
-**No queue reset** (Satwik): stored rows keep the old rule until the queue drains, so the dashboard mixes rows meanwhile.
+**Queue reset later the same day** (Satwik, 0918612, covering this and Short Bursts R4): all 258 tickers re-queued with UTC night_key 2026-12-18; rows are rebuilt as the queue drains, so the dashboard mixes old and new rows until then.
 
 **Follow-up (same day):** `data_engine.stochastic()` no longer has default periods - K period, K smoothing and D smoothing are
 required. Archived V1 passes its own `V1_STOCH = (14, 3, 3)` (new constant in `src/data_engine.py`; V1 output unchanged), so

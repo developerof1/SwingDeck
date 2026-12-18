@@ -22,6 +22,6 @@ in the earlier Short Bursts notes and the L1 spec; those stay as the historical 
 Margin note: the daily rise is +2.113 against the +2.0 threshold.
 
 **Not run / owed:** before/after counts across the universe (needs Tiingo history); L2 is unaffected (no stochastic).
-**No queue reset** (Satwik): rows update as the nightly queue drains, so the dashboard mixes old and new rule rows until then.
+**Queue reset later the same day** (Satwik, 0918612, covering R4 and the MC R5 change): all 258 tickers were re-queued with UTC night_key 2026-12-18, so rows are rebuilt as the queue drains; the dashboard mixes old and new rows until then.
 The thresholds were set against (14,3,3); a 7-period stochastic is more volatile, so more names will pass the K/D and turn
 gates - worth reviewing after the queue drains.
