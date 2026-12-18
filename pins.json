@@ -1,11 +1,4 @@
 {
   "schema": 1,
-  "pins": [
-    {
-      "setup": "short_bursts",
-      "ticker": "INTC",
-      "pinned_at": "2026-12-16T17:42Z",
-      "pinned_group": "qualified"
-    }
-  ]
+  "pins": []
 }
