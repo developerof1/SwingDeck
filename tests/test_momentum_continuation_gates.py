@@ -132,7 +132,7 @@ class TestL3Columns:
         raw = _wiggly_daily_df(598)
         last = add_continuation_indicators(raw).iloc[-1]
         weekly = resample_ohlcv(raw, "W-FRI")
-        k, d = stochastic(weekly, 14, 3, 3)
+        k, d = stochastic(weekly, *gates.MC_STOCH)
         assert (last["wk_s_k"], last["wk_s_k_prev"]) == pytest.approx((k.iloc[-1], k.iloc[-2]))
         assert (last["wk_s_d"], last["wk_s_d_prev"]) == pytest.approx((d.iloc[-1], d.iloc[-2]))
         assert last["wk_macd"] == pytest.approx(macd_line(weekly["close"], 12, 26).iloc[-1])
@@ -146,7 +146,7 @@ class TestL3Columns:
         weekly = resample_ohlcv(raw, "W-FRI")
         completed_end = weekly["date"].iloc[-1] if raw["date"].iloc[-1].weekday() == 4 else weekly["date"].iloc[-2]
         monthly = resample_ohlcv(raw[raw["date"] < completed_end.replace(day=1)], "ME")
-        k, d = stochastic(monthly, 14, 3, 3)
+        k, d = stochastic(monthly, *gates.MC_STOCH)
         assert (last["mo_K"], last["mo_K_prev"]) == pytest.approx((k.iloc[-1], k.iloc[-2]))
         assert (last["mo_D"], last["mo_D_prev"]) == pytest.approx((d.iloc[-1], d.iloc[-2]))
 
@@ -157,7 +157,7 @@ class TestL3Columns:
     def test_daily_stoch_columns(self):
         raw = _wiggly_daily_df(120)
         result = add_continuation_indicators(raw)
-        k, d = stochastic(raw, 14, 3, 3)
+        k, d = stochastic(raw, *gates.MC_STOCH)
         pd.testing.assert_series_equal(result["d_K"], k, check_names=False)
         pd.testing.assert_series_equal(result["d_D_prev"], d.shift(1), check_names=False)
 
@@ -192,8 +192,10 @@ class TestL1R1R2Columns:
         assert last["l1_wclose"] == pytest.approx(weekly_closes[-1])
 
     def test_monthly_stoch_is_none_with_too_little_history(self):
-        last = add_continuation_indicators(_weekly_daily_df([100.0 + w for w in range(60)])).iloc[-1]  # ~14 months
-        assert last["l1_completed_weeks"] >= L1_MIN_WEEKS
+        # ~11 months: too few monthly bars for MC_STOCH (7,3,3: K at month 9, D at 11, the 4-month max at 12 and 14).
+        # With the old (14,3,3) this held at ~14 months, past L1_MIN_WEEKS; at 7 the monthly reading arrives with it.
+        last = add_continuation_indicators(_weekly_daily_df([100.0 + w for w in range(48)])).iloc[-1]
+        assert last["l1_completed_weeks"] < L1_MIN_WEEKS
         assert pd.isna(last["mo_K"]) and pd.isna(last["mo_D"]) and pd.isna(last["mo_Kmax4"])
         assert pd.isna(last["mo_Dmax4"])
 

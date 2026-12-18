@@ -35,7 +35,7 @@ Status: Candidate / Developing / Other Monitored / Data Invalid
 2. Data-validity gate
 
 Require at least `DATA_VALID_MIN_SESSIONS = 420` completed daily sessions (raised from 252 —
-Monthly Stochastic(14,3,3) needs roughly 19 months of monthly bars to warm up: ~14 months for
+Monthly Stochastic(7,3,3) (was (14,3,3) before R5, 2026-12-17) needs roughly 12 months of monthly bars to warm up: ~7 months for
 the first raw %K, +2 for %K's own 3-period smoothing, +2 more for %D's, +1 for the "rising vs.
 prior month" check; 420 trading sessions adds a margin), plus finite values for every field in
 `rules_engine.REQUIRED_FIELDS`. Failure → `DATA_INVALID`.
@@ -50,7 +50,7 @@ All of the following must hold on the evaluation session, with no grace window:
 - **Layer 2 (MTF momentum veto):**
   - Monthly: `(%K_monthly > %D_monthly) OR (%K_monthly > %K_monthly_prev_month)`.
   - Weekly: `(%K_weekly > %K_weekly_prev_week) AND (%K_weekly >= 20)`.
-  - Both the monthly and weekly Stochastic(14,3,3) readings are taken from the most recently
+  - Both the monthly and weekly Stochastic(7,3,3) readings are taken from the most recently
     *completed* higher-timeframe bar (never a still-forming current week/month).
 
 Any failure → `INELIGIBLE_TREND` (Other Monitored).
@@ -67,7 +67,7 @@ error. It is not implemented, not even as a diagnostic.)
 
 5. Step 3 — Oscillator Trigger Gate
 
-Uses daily Stochastic(14,3,3):
+Uses daily Stochastic(7,3,3):
 
 - `Crossover = (%K > %D) AND (%K_prev ≤ %D_prev)`.
 - `Zone = (%K ≤ 30) OR (%D ≤ 30)`.

@@ -29,18 +29,17 @@ L1_R1_OVERBOUGHT = 80
 L1_R1_MONTHS = 4
 L1_R1_BELOW_WEEKS = 2
 L1_R1_EMA_WEEKS = 21
-L1_R1_MONTHLY_STOCH = (14, 3, 3)
 # L1-R5 sideways cut (Round 2 tuning, change note 2026-11-30). Provisional. L1 fails when
 # the weekly close crossed the weekly EMA50, either way, L1_SIDE_CROSSES or more times
 # within the last L1_SIDE_WEEKS completed weeks.
 L1_SIDE_WEEKS = 13
 L1_SIDE_CROSSES = 4
 
-# Indicator settings (Part A §3). The monthly stoch uses L1_R1_MONTHLY_STOCH above.
-WEEKLY_STOCH = (14, 3, 3)
+# Indicator settings (Part A §3). One stochastic (K period, K smoothing, D smoothing) for every timeframe -
+# monthly (L1-R1), weekly (L2/L3) and daily (L3-R6, logged only) - as Short Bursts' SB_STOCH (R5, 2026-12-17: 14 -> 7).
+MC_STOCH = (7, 3, 3)
 WEEKLY_RSI_N = 14
 WEEKLY_MACD = (12, 26, 9)
-DAILY_STOCH = (14, 3, 3)  # L3-R6: logged only, never scored or gated
 
 # L2 "confirmed pullback" (Round 2, change note 2026-11-24; drives status since the L3
 # part). All provisional. ATR is atr_14, the Wilder ATR over L2_ATR_N sessions.
@@ -132,7 +131,7 @@ def _completed_month_stoch(df: pd.DataFrame, completed: pd.DataFrame) -> tuple[p
     prior = df[df["date"] < month_start]
     if prior.empty:
         return None
-    return stochastic(resample_ohlcv(prior, "ME"), *L1_R1_MONTHLY_STOCH)
+    return stochastic(resample_ohlcv(prior, "ME"), *MC_STOCH)
 
 
 def _monthly_stoch_columns(df: pd.DataFrame, completed: pd.DataFrame) -> dict:
@@ -249,7 +248,7 @@ def _l3_session_columns(df: pd.DataFrame, weekly: pd.DataFrame) -> dict[str, pd.
         as_of = weekly if i == n - 1 else _weekly_series(df.iloc[: i + 1])
         if len(as_of) < 2:
             continue
-        k, d = stochastic(as_of, *WEEKLY_STOCH)
+        k, d = stochastic(as_of, *MC_STOCH)
         values = (k.iloc[-1], k.iloc[-2], d.iloc[-1], d.iloc[-2], *_l3_valleys(k))
         for name, value in zip(names, values):
             if value is not None:
@@ -286,7 +285,7 @@ def _l3_weekly_columns(df: pd.DataFrame, weekly: pd.DataFrame) -> dict:
             "wk_macd": None, "wk_close": None, "wk_rsi_pb_min": None,
             "wk_rsivalley_now": None, "wk_rsivalley_prev": None,
         }
-    k, _d = stochastic(weekly, *WEEKLY_STOCH)
+    k, _d = stochastic(weekly, *MC_STOCH)
     weekly_rsi = rsi(weekly["close"], WEEKLY_RSI_N)
     weekly_hist = macd_hist(weekly["close"], *WEEKLY_MACD)
     if len(weekly) >= MACD_STEADY_WEEKS + 1:
@@ -405,7 +404,7 @@ def add_continuation_indicators(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy().sort_values("date").reset_index(drop=True)
 
     df["atr_14"] = atr(df, L2_ATR_N)
-    df["d_K"], df["d_D"] = stochastic(df, *DAILY_STOCH)
+    df["d_K"], df["d_D"] = stochastic(df, *MC_STOCH)
     df["d_K_prev"] = df["d_K"].shift(1)
     df["d_D_prev"] = df["d_D"].shift(1)
 

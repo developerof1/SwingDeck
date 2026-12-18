@@ -29,10 +29,10 @@ MC = dict(
     # L1
     L1_EMA_WEEKS=50, L1_LOOKBACK_WEEKS=4, L1_MIN_WEEKS=54,
     L1_R2_EMA_WEEKS=21, L1_R2_RISE_WEEKS=2,
-    L1_R1_OVERBOUGHT=80, L1_R1_MONTHS=4, L1_R1_BELOW_WEEKS=2, L1_R1_EMA_WEEKS=21, L1_R1_MONTHLY_STOCH=(14, 3, 3),
+    L1_R1_OVERBOUGHT=80, L1_R1_MONTHS=4, L1_R1_BELOW_WEEKS=2, L1_R1_EMA_WEEKS=21,
     L1_SIDE_WEEKS=13, L1_SIDE_CROSSES=4,                                     # L1-R5
-    # indicator settings (monthly stoch: L1_R1_MONTHLY_STOCH)
-    WEEKLY_STOCH=(14, 3, 3), WEEKLY_RSI_N=14, WEEKLY_MACD=(12, 26, 9), DAILY_STOCH=(14, 3, 3),
+    # indicator settings (MC_STOCH: one stochastic for the monthly, weekly and daily series; R5, 2026-12-17: 14 -> 7)
+    MC_STOCH=(7, 3, 3), WEEKLY_RSI_N=14, WEEKLY_MACD=(12, 26, 9),
     # L2
     L2_ATR_N=14,
     L2_PB_LOOKBACK=30, L2_PB_ATR_K=3.5, L2_PB_MEMORY=5,
@@ -81,7 +81,7 @@ MC = dict(
 ## 3. Indicator definitions (match TradingView defaults)
 - **ATR14**: Wilder RMA of true range, `ewm(alpha=1/14, adjust=False)`; TR = max(H-L, |H-prevC|, |L-prevC|).
 - **EMA(n)**: `ewm(span=n, adjust=False)` on Close.
-- **Stochastic(14,3,3)**: `raw = 100*(C - LL14)/(HH14 - LL14)`; `K = SMA3(raw)`; `D = SMA3(K)`. If HH14 == LL14, carry the previous value.
+- **Stochastic(7,3,3)** (`MC_STOCH`, K period 7 since R5, 2026-12-17; was 14): `raw = 100*(C - LL7)/(HH7 - LL7)`; `K = SMA3(raw)`; `D = SMA3(K)`. If HH7 == LL7, carry the previous value.
 - **RSI14**: Wilder; `up = RMA(max(diff,0))`, `dn = RMA(max(-diff,0))`, `RSI = 100 - 100/(1+up/dn)`, RMA = `ewm(alpha=1/14, adjust=False)`.
 - **MACD(12,26,9)**: line `macd = EMA12 - EMA26` (read by L3-R3); `signal = EMA9(macd)`; `hist = macd - signal` (the badge). EMAs with `adjust=False`.
 - **EMA50 (weekly)**: `ewm(span=50, adjust=False)` on the weekly close, computed over the full completed weekly history (not a 50-bar window) so the recursive value is properly warmed up. **Not SMA50** — switched because SMA50's week-over-week increment stays positive long after a sharp reversal, until price drops below whatever closed 50 weeks ago; on a name that spiked and rolled over (e.g. ARM, Nov 2026) that 50-week-ago anchor sits far below the current price, so SMA50 structurally can't catch the rollover within any reasonable timeframe. EMA50 weights recent closes far more heavily and has no hard 50-bar cutoff, so it reflects the rollover instead.
@@ -102,7 +102,7 @@ ema50 = EMA(wclose, 50);  ema21 = EMA(wclose, 21)                       # ewm sp
 slope_pass = ema50[-1] > ema50[-1 - L1_LOOKBACK_WEEKS]                  # unchanged, zero tolerance
 r2_pass    = wclose[-1] > ema50[-1] and wclose[-1] > ema21[-1] and ema21[-1] > ema21[-1 - L1_R2_RISE_WEEKS]   # L1-R2
 # monthly stoch on completed calendar months only: months that ended before the month of the last
-# completed weekly bar's date. Stoch(14,3,3) on monthly H/L/C.
+# completed weekly bar's date. Stoch(7,3,3) (`MC_STOCH`) on monthly H/L/C.
 mroll  = (mK[-1] < mD[-1]) and (max(mK[-4:]) >= L1_R1_OVERBOUGHT)       # False if monthly stoch not computable (< 18 months)
 below2 = wclose[-1] < ema21[-1] and wclose[-2] < ema21[-2]              # L1_R1_BELOW_WEEKS consecutive completed weeks
 r1_cut = mroll and below2                                               # L1-R1, releases on its own when either half stops
@@ -606,3 +606,6 @@ ages and countdowns.
 
 **A row not yet evaluated** (for example straight after the full reset) reads `Trend – Pullback – Strength –`, sits under
 Other monitored and is dimmed until its batch runs; a pinned tile for it reads status "Unknown".
+
+## R5 (2026-12-17): one stochastic, MC_STOCH = (7, 3, 3)
+`L1_R1_MONTHLY_STOCH`, `WEEKLY_STOCH` and `DAILY_STOCH` (all (14, 3, 3)) are replaced by a single `MC_STOCH = (7, 3, 3)` used by the monthly (L1-R1), weekly (L2/L3) and daily (L3-R6, logged only) stochastic. See `docs/Momentum_Continuation_V2_ChangeNote_R5_2026-12-17.md`. Older notes that name the three constants or say Stoch(14,3,3) are superseded.
