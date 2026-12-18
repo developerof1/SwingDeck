@@ -36,11 +36,11 @@ def to_dataframe(raw_prices: list[dict]) -> pd.DataFrame:
     )
 
 
-def stochastic(df: pd.DataFrame, k_period: int = 14, k_smooth: int = 3, d_smooth: int = 3) -> tuple[pd.Series, pd.Series]:
-    """Stochastic %K/%D, periods as real parameters (not hardcoded) so any setup/timeframe
-    can call this with its own periods - e.g. stochastic(df, k_period=7, k_smooth=3,
-    d_smooth=3) for a setup that wants a faster read, without touching any other
-    caller's periods. Shared across the daily series and, resampled, the weekly/monthly
+def stochastic(df: pd.DataFrame, k_period: int, k_smooth: int, d_smooth: int) -> tuple[pd.Series, pd.Series]:
+    """Stochastic %K/%D, periods as required parameters (no defaults, so no caller can pick
+    up a period it did not choose) - each setup passes its own, e.g. stochastic(df, 7, 3, 3)
+    from its config constant (SB_STOCH, MC_STOCH), without touching any other caller's
+    periods. Shared across the daily series and, resampled, the weekly/monthly
     series, so every timeframe agrees on the formula."""
     low = df["low"].rolling(k_period).min()
     high = df["high"].rolling(k_period).max()
@@ -104,16 +104,18 @@ def resample_ohlcv(df: pd.DataFrame, rule: str) -> pd.DataFrame:
 # Not a registered Setup, no longer wired into the live app - kept for reference/rollback
 # only. Uses the shared stochastic()/resample_ohlcv() above, nothing else here.
 
+V1_STOCH = (14, 3, 3)  # V1's own stochastic (K period, K smoothing, D smoothing); live setups have their own
+
 
 def add_indicators(df: pd.DataFrame) -> pd.DataFrame:
-    """Append SMA 50/200, EMA 8/21, Stochastic(14,3,3), and RVOL columns."""
+    """Append SMA 50/200, EMA 8/21, Stochastic (V1_STOCH), and RVOL columns."""
     df = df.copy()
 
     df["sma_50"] = df["close"].rolling(50).mean()
     df["sma_200"] = df["close"].rolling(200).mean()
     df["ema_8"] = df["close"].ewm(span=8, adjust=False).mean()
     df["ema_21"] = df["close"].ewm(span=21, adjust=False).mean()
-    df["stoch_k"], df["stoch_d"] = stochastic(df)
+    df["stoch_k"], df["stoch_d"] = stochastic(df, *V1_STOCH)
 
     vol_sma_20 = df["volume"].rolling(20).mean()
     df["rvol"] = df["volume"] / vol_sma_20
@@ -137,12 +139,12 @@ def add_multi_timeframe_stoch(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy().sort_values("date")
 
     weekly = resample_ohlcv(df, "W-FRI")
-    weekly["stoch_k"], weekly["stoch_d"] = stochastic(weekly)
+    weekly["stoch_k"], weekly["stoch_d"] = stochastic(weekly, *V1_STOCH)
     weekly["stoch_k_prev"] = weekly["stoch_k"].shift(1)
     weekly["stoch_d_prev"] = weekly["stoch_d"].shift(1)
 
     monthly = resample_ohlcv(df, "ME")
-    monthly["stoch_k"], _monthly_d = stochastic(monthly)
+    monthly["stoch_k"], _monthly_d = stochastic(monthly, *V1_STOCH)
     monthly["stoch_k_prev"] = monthly["stoch_k"].shift(1)
 
     df = pd.merge_asof(
