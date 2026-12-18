@@ -1,4 +1,11 @@
 {
   "schema": 1,
-  "pins": []
+  "pins": [
+    {
+      "setup": "short_bursts",
+      "ticker": "LEU",
+      "pinned_at": "2026-12-18T03:30Z",
+      "pinned_group": "qualified"
+    }
+  ]
 }
