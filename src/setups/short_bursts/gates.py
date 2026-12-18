@@ -20,7 +20,7 @@ from src.nyse_calendar import is_trading_day, last_trading_day_of_week
 # --- Config - every value tunable here, no code change needed elsewhere ---
 
 SB_HISTORY_MONTHS = 15  # the spec's "most recent 12-15 months" of the shared fetch
-SB_STOCH = (14, 3, 3)  # daily and weekly Stochastic: (K period, K smoothing, D smoothing)
+SB_STOCH = (7, 3, 3)  # daily and weekly Stochastic (R4, 2026-12-17: K period 14 -> 7): (K period, K smoothing, D smoothing)
 SB_MIN_WEEKS = 30  # fewer completed weekly bars -> NOT_EVALUABLE
 
 # L1 level gates (change note R1, 2026-12-09). These four and the turn below must all hold for PASS.

@@ -23,7 +23,7 @@ Only L1 is built now. Do not build L2, L3, combine or exit.
 - Weekly bars are derived from daily. A week is complete once its last trading day has closed, so Thursday completes the week when Friday is a market holiday. (MC treats holiday-shortened weeks as in progress; Short Bursts uses this corrected rule. Do not change MC.) Use the NYSE holiday calendar; if the repo has none, ask me.
 
 ## L1 rules
-All indicators: Stochastic (14,3,3).
+All indicators: Stochastic (7,3,3) (was (14,3,3) until R4, 2026-12-17).
 1. **Weekly gate:** weekly D < 30 on the last completed week.
 2. **Daily gate:** on the last completed session, K < 50 AND (K <= 30 OR K > previous session's K). In words: daily K is below 50, and either deeply oversold or already turning up.
 3. **ROC warning (not a veto):** 5-day ROC = close / close 5 completed sessions ago - 1. If ROC <= -15%, set `roc_warning` true. It does not change the L1 result; the name can still pass.
@@ -275,3 +275,6 @@ Change note: `Short_Bursts_L1L2_ChangeNote_R3_2026-12-16.md` (same folder). It i
 ## Not run
 - Live run: no Tiingo key locally. The job was exercised through `tests/test_short_bursts_job.py` with stubbed prices only.
 - No comparison against the live ILMN / QCOM / STX / WDC / ARM / AMD cases from the note's "Why".
+
+## R4 (2026-12-17): Stochastic (7,3,3)
+`SB_STOCH` changed from (14, 3, 3) to (7, 3, 3); daily K and weekly K/D both use it, no threshold changed. See `docs/Short_Bursts_L1_ChangeNote_R4_2026-12-17.md` (HOOD 2026-12-16 went from FAIL on the turn gate to PASS). No queue reset.
