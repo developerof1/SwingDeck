@@ -26,5 +26,6 @@ is already there from 54 weeks, so it now uses 48 weeks (~11 months) and asserts
 
 **Follow-up (same day):** `data_engine.stochastic()` no longer has default periods - K period, K smoothing and D smoothing are
 required. Archived V1 passes its own `V1_STOCH = (14, 3, 3)` (new constant in `src/data_engine.py`; V1 output unchanged), so
-(14,3,3) now lives only in V1. `docs/SwingDeck_Context_Brief.md` describes the archived V1 engine, so its Stochastic(14,3,3)
+(14,3,3) lived only in V1. **Superseded the same day:** V1 (`rules_engine_v1.py` and its block in `data_engine.py`, including
+`V1_STOCH`) was deleted outright; it stays in git history at tag `v1-archive`. No 14-period stochastic is left in the code. `docs/SwingDeck_Context_Brief.md` describes the archived V1 engine, so its Stochastic(14,3,3)
 lines stay (accurate for V1) and a banner at the top now says so. `docs/SPEC.md` (the original V1 spec) is left as history.

@@ -1,9 +1,9 @@
 # SwingDeck — Context for Logic Agent
 
-> **Historical snapshot (noted 2026-12-17).** Section 2 describes the archived V1 rules engine (`src/rules_engine_v1.py`), not the live
+> **Historical snapshot (noted 2026-12-17).** Section 2 describes the archived V1 rules engine (`src/rules_engine_v1.py`, deleted 2026-12-17 - `git show v1-archive:src/rules_engine_v1.py`), not the live
 > setups. The live setups are Momentum Continuation V2 (L1/L2/L3, `MC_STOCH` = (7,3,3)) and Short Bursts (`SB_STOCH` = (7,3,3));
 > read `docs/Momentum Continuation - V2 Logic Improvement Specs.md` and `docs/Short_Bursts_L1_Spec.md` for them. The Stochastic(14,3,3)
-> mentions below are accurate for V1 only (`V1_STOCH` in `src/data_engine.py`).
+> mentions below are accurate for V1 only.
 
 ## 1. What SwingDeck Is
 

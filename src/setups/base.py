@@ -20,11 +20,10 @@ class Setup:
     registered setup without knowing which ones exist.
 
     add_indicators must always be called against a pristine per-ticker base DataFrame,
-    never chained setup-to-setup - add_continuation_indicators (and the archived V1
-    add_indicators, both in src/data_engine.py) write overlapping column names (sma_50,
-    ema_8, stoch_k, ...) with different semantics, so threading an already-enriched df
-    from one setup into another's add_indicators would silently produce wrong values,
-    not a crash.
+    never chained setup-to-setup - one setup's indicator columns (e.g. sma_50, ema_8,
+    stoch_k, ...) can overlap another's names with different semantics, so threading an
+    already-enriched df from one setup into another's add_indicators would silently
+    produce wrong values, not a crash.
     """
 
     id: str

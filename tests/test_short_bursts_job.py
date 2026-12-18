@@ -13,7 +13,6 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 import pytest
 import requests
 from streamlit.testing.v1 import AppTest

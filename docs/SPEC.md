@@ -1,7 +1,7 @@
 # Technical Specification: AI Watchlist Swing Trading Streamlit Dashboard
 
 > **Archived (V1).** This document describes the original 5-step pipeline, now
-> archived as `src/rules_engine_v1.py` and no longer wired into the live app. The
+> archived as `src/rules_engine_v1.py` (deleted 2026-12-17; recover it with `git show v1-archive:src/rules_engine_v1.py`) and no longer wired into the live app. The
 > live engine and UI are described in `docs/Momentum Continuation V2 — Logic.md`
 > and `docs/SwingDeck_V2_Refactoring_Spec.md`; `docs/V1_RULES_ENGINE_QA.md` covers
 > how this archived engine behaves, for research comparisons. Sections 1-7 below

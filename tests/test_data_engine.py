@@ -2,9 +2,7 @@
 stochastic/resample_ohlcv (newly public), and the new atr/rsi/macd_hist primitives.
 Scope is deliberately just the shared math itself; any one setup's own use of these
 (periods, thresholds, composition into gate columns) is tested in that setup's own
-test file (e.g. tests/test_momentum_continuation_gates.py). The archived V1 engine's
-add_indicators()/add_multi_timeframe_stoch() stay untested, per the long-standing
-project convention (no behavior change, not wired into the live app).
+test file (e.g. tests/test_momentum_continuation_gates.py).
 """
 
 import pandas as pd
