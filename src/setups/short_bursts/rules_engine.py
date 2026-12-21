@@ -10,6 +10,10 @@ weekly or daily EMA50/EMA200.)
 unchanged; a sixth gate vetoes a weekly MACD histogram that is negative and growing more negative; and
 `ema_confluence` is logged when the close is near a daily AND a weekly EMA - combine.py promotes on it.)
 
+(L1 R5, docs/Short_Bursts_L1_ChangeNote_R5_2026-12-21.md: a DAILY rise counts on the first up day only - the weekly
+turn is unchanged - and an EMA counts, for Path B and for the confluence badge, only as support for a bounce:
+the price came from above it, its pullback low reached it, and the close is back at or above it and still near.)
+
 L1 is the gate: PASS if all six hold - weekly D below SB_WEEKLY_D_MAX, ATR% at or above
 SB_ATR_PCT_MIN, the stretch (Path A or B), daily K below SB_DAILY_K_MAX, the stochastic turning
 today (turn_fields, per SB_L1_TURN_TIMEFRAMES), and no weekly MACD veto. FAIL
@@ -27,6 +31,7 @@ from src.setups.short_bursts.gates import (
     SB_BELOW_EMA21_MIN_PCT,
     SB_DAILY_K_MAX,
     SB_EMA_SPANS,
+    SB_L1_DAILY_RISE_FIRST_UP_ONLY,
     SB_L1_EMA_PROXIMITY_PCT,
     SB_EMA_CONFLUENCE_DAILY,
     SB_EMA_CONFLUENCE_WEEKLY,
@@ -74,7 +79,7 @@ TURN_FIELDS = (
     "sb_weekly_turn_type", "sb_weekly_week_end_date", "sb_turn_ok", "sb_turn_source",
 )
 
-# The EMAs Path B checks, as named in `ema_proximity_emas`.
+# The EMAs Path B checks, as named in `ema_proximity_emas` (and in the gates.py sb_sup_<name>_* columns).
 PROXIMITY_EMAS = ("weekly_ema50", "weekly_ema200", "daily_ema50", "daily_ema200")
 PATH_A, PATH_B, PATH_AB = "A", "B", "A+B"
 
@@ -142,14 +147,25 @@ def effective_below_ema21_pct(today, peak) -> float | None:
     return max(values) if values else None
 
 
-def proximity_emas(distances: dict) -> list[str]:
-    """Path B (R3 rule 2): the major EMAs the close sits within SB_L1_EMA_PROXIMITY_PCT percent of, either
-    side and inclusive. `distances` maps each PROXIMITY_EMAS name to its percent distance (None when the
-    EMA could not be computed, which then never counts)."""
-    return [
-        name for name in PROXIMITY_EMAS
-        if _finite(distances.get(name)) and abs(distances[name]) <= SB_L1_EMA_PROXIMITY_PCT + SB_PRICE_TOLERANCE
-    ]
+def ema_supports(from_above, low_dist_pct, close_dist_pct) -> bool:
+    """R5: an EMA counts only as support for a bounce - all three must hold. (1) The price came from above
+    it (`from_above`, from gates.ema_support_readings). (2) The pullback low reached it: within
+    SB_L1_EMA_PROXIMITY_PCT percent, either side, inclusive (`low_dist_pct`, positive above the EMA).
+    (3) The close is still close and holding: at or above the EMA and no more than SB_L1_EMA_PROXIMITY_PCT
+    percent above it, inclusive (`close_dist_pct`). Anything missing or not computable fails."""
+    if from_above is None or isinstance(from_above, float) or not bool(from_above):
+        return False
+    if not (_finite(low_dist_pct) and _finite(close_dist_pct)):
+        return False
+    reached = abs(low_dist_pct) <= SB_L1_EMA_PROXIMITY_PCT + SB_PRICE_TOLERANCE
+    holding = -SB_PRICE_TOLERANCE <= close_dist_pct <= SB_L1_EMA_PROXIMITY_PCT + SB_PRICE_TOLERANCE
+    return bool(reached and holding)
+
+
+def proximity_emas(readings: dict) -> list[str]:
+    """Path B (R3 rule 2, R5 test): the major EMAs that pass ema_supports. `readings` maps each PROXIMITY_EMAS
+    name to (from_above, low_dist_pct, close_dist_pct); a name that is missing or has None parts never counts."""
+    return [name for name in PROXIMITY_EMAS if ema_supports(*readings.get(name, (None, None, None)))]
 
 
 def _daily_gate(k) -> bool:
@@ -165,11 +181,12 @@ def _k_change(later, earlier) -> float | None:
     return round(float(later - earlier), SB_L1_TURN_DECIMALS)
 
 
-def turn_type(dk_now: float, dk_prev: float) -> str:
+def turn_type(dk_now: float, dk_prev: float, first_up_only: bool = False) -> str:
     """One timeframe's turn from its last two K changes. "rise": K went up at all on the last bar (strictly
-    greater - flat is not a rise; takes precedence). "decel": K had been falling and the last change is at
-    least SB_L1_TURN_DECEL_RATIO smaller than that decline, flat included. Otherwise "none"."""
-    if dk_now > 0:
+    greater - flat is not a rise; takes precedence); with `first_up_only` (the daily rule since R5) the bar
+    before must not have been up (dk_prev <= 0, flat counts as not up). "decel": K had been falling and the
+    last change is at least SB_L1_TURN_DECEL_RATIO smaller than that decline, flat included. Otherwise "none"."""
+    if dk_now > 0 and not (first_up_only and dk_prev > 0):
         return TURN_RISE
     slowest_fall = round(dk_prev * (1 - SB_L1_TURN_DECEL_RATIO), SB_L1_TURN_DECIMALS)
     if dk_prev <= -SB_L1_TURN_DECEL_MIN_PRIOR_PTS and dk_now >= slowest_fall:
@@ -185,7 +202,8 @@ def turn_fields(k, k_prev, k_prev2, wk_k1, wk_k2, wk_k3) -> dict:
     weekly_now, weekly_prev = _k_change(wk_k1, wk_k2), _k_change(wk_k2, wk_k3)
     daily = weekly = None
     if None not in (daily_now, daily_prev, weekly_now, weekly_prev):
-        daily, weekly = turn_type(daily_now, daily_prev), turn_type(weekly_now, weekly_prev)
+        daily = turn_type(daily_now, daily_prev, first_up_only=SB_L1_DAILY_RISE_FIRST_UP_ONLY)
+        weekly = turn_type(weekly_now, weekly_prev)
     daily_turns = daily not in (None, TURN_NONE)
     weekly_turns = weekly not in (None, TURN_NONE)
     if daily_turns and weekly_turns:
@@ -253,6 +271,12 @@ def _logged_fields(latest) -> dict:
         "weekly_ema200_dist_pct": _rounded(latest.get("sb_wk_ema200_dist_pct"), 2),
         "daily_ema50_dist_pct": _rounded(latest.get("sb_dist_ema50_pct"), 2),
         "daily_ema200_dist_pct": _rounded(latest.get("sb_dist_ema200_pct"), 2),
+        # R5 EMA support, each test's piece on its own: test 1 (from_above), test 2 (the pullback low's distance)
+        # and test 3 (the close distances above); the lowest Low of the last SB_L1_EMA_TOUCH_SESSIONS sessions
+        "pullback_low": _rounded(latest.get("sb_pullback_low"), 4),
+        "pullback_low_date": _py(latest.get("sb_pullback_low_date")),
+        **{f"{name}_from_above": _py(latest.get(f"sb_sup_{name}_from_above")) for name in PROXIMITY_EMAS},
+        **{f"{name}_low_dist_pct": _rounded(latest.get(f"sb_sup_{name}_low_dist_pct"), 2) for name in PROXIMITY_EMAS},
         "macd_hist_w1": _rounded(latest.get("sb_macd_h1"), 4),
         "macd_hist_w2": _rounded(latest.get("sb_macd_h2"), 4),
         "macd_hist_w3": _rounded(latest.get("sb_macd_h3"), 4),
@@ -297,9 +321,13 @@ def evaluate_stock(ticker: str, df: pd.DataFrame) -> EvalResult:
     below_today = latest.get("sb_below_ema21_pct")
     effective = effective_below_ema21_pct(below_today, latest.get("sb_peak_below_ema21_pct"))
     path_a = _stretch_gate(effective)
-    near = proximity_emas({  # the unrounded readings; the logged copies are rounded for display
+    close_dist = {  # the unrounded readings; the logged copies are rounded for display
         "weekly_ema50": latest.get("sb_wk_ema50_dist_pct"), "weekly_ema200": latest.get("sb_wk_ema200_dist_pct"),
         "daily_ema50": latest.get("sb_dist_ema50_pct"), "daily_ema200": latest.get("sb_dist_ema200_pct"),
+    }
+    near = proximity_emas({
+        name: (_py(latest.get(f"sb_sup_{name}_from_above")), _py(latest.get(f"sb_sup_{name}_low_dist_pct")), close_dist[name])
+        for name in PROXIMITY_EMAS
     })
     path_b = bool(near)
     veto = weekly_macd_veto(latest.get("sb_macd_h1"), latest.get("sb_macd_h2"))

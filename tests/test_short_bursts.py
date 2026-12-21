@@ -48,7 +48,7 @@ def row_df(**changes) -> pd.DataFrame:
     row = {
         "date": pd.Timestamp("2026-11-27"), "close": 50.0, "high": 51.0, "low": 49.0, "volume": 1_000_000,
         "sb_wk_bars": 40, "sb_wk_k": 22.0, "sb_wk_d": 20.0,
-        "sb_k": 40.0, "sb_k_prev": 35.0, "sb_k_prev2": 34.0,
+        "sb_k": 40.0, "sb_k_prev": 35.0, "sb_k_prev2": 36.0,  # R5: 40 is the first up day (a second up day no longer turns the daily)
         "sb_wk_k2": 19.0, "sb_wk_k3": 18.0, "sb_wk_end": "2026-11-27",
         "sb_roc_pct": -2.0, "sb_atr_pct": 4.0, "sb_below_ema21_pct": 7.0,
         "sb_wk_last": "2026-11-27", "sb_partial_dropped": False,
@@ -88,9 +88,9 @@ def test_weekly_gate_boundary_is_strictly_below_50(wk_d, expected):
         ("K == 50 exactly, rising", 50.0, 45.0, 44.0, L1_FAIL),
         ("K == 50 exactly, falling", 50.0, 55.0, 70.0, L1_FAIL),
         ("K 49.99, falling but slowing", 49.99, 55.0, 70.0, L1_PASS),
-        ("K 49.99, rising", 49.99, 45.0, 44.0, L1_PASS),
+        ("K 49.99, rising", 49.99, 45.0, 46.0, L1_PASS),  # R5: k_prev2 44 -> 46, the daily rise counts on the first up day only
         ("K between 30 and 50, falling but slowing", 40.0, 45.0, 57.0, L1_PASS),
-        ("K between 30 and 50, rising", 40.0, 35.0, 34.0, L1_PASS),
+        ("K between 30 and 50, rising", 40.0, 35.0, 36.0, L1_PASS),  # R5: k_prev2 34 -> 36, as above
         ("K between 30 and 50, unchanged after a fall", 40.0, 40.0, 45.0, L1_PASS),
         ("K just above 30, falling but slowing", 30.01, 35.0, 46.0, L1_PASS),
         ("K <= 30, falling but slowing", 25.0, 28.0, 36.0, L1_PASS),

@@ -12,6 +12,7 @@ is dropped here, so nothing downstream can ever read one.
 
 from datetime import datetime, timedelta
 
+import numpy as np
 import pandas as pd
 
 from src.data_engine import atr, macd_hist, resample_ohlcv, stochastic
@@ -34,6 +35,7 @@ SB_DAILY_K_MAX = 50  # rule 4: daily K below this
 SB_L1_TURN_TIMEFRAMES = "both"  # "both": daily AND weekly must turn; "either": one is enough
 SB_L1_TURN_DECEL_RATIO = 0.5  # "decel": the last change is at least this much smaller than the decline before it
 SB_L1_TURN_DECEL_MIN_PRIOR_PTS = 1.0  # ...which must itself have been a fall of at least this many points
+SB_L1_DAILY_RISE_FIRST_UP_ONLY = True  # R5 (2026-12-21): a DAILY rise counts on the first up day only (K[t-1] <= K[t-2]); weekly is unchanged
 SB_L1_TURN_DECIMALS = 6  # K changes are rounded to this before comparing, so a flat K that differs by float noise is not a rise
 assert SB_L1_TURN_TIMEFRAMES in ("both", "either")
 
@@ -71,7 +73,10 @@ assert SB_L2_EXHAUST_MODE in ("or", "2of3", "and")
 
 # L1 R3 (change note 2026-12-16): Max Stretch Carry (rule 1) and EMA Proximity Path B (rule 2)
 SB_L1_STRETCH_CARRY_SESSIONS = 10  # the peak below-EMA21 stretch over this many completed sessions (tonight included)
-SB_L1_EMA_PROXIMITY_PCT = 3.0  # Path B: close within +/- this percent of a major EMA (inclusive)
+SB_L1_EMA_PROXIMITY_PCT = 3.0  # Path B (R5: EMA as support for a bounce): the pullback low within +/- this percent of the EMA, and
+#                                the close at or above it and no more than this percent above it (both inclusive)
+SB_L1_EMA_TOUCH_SESSIONS = 5  # R5: the pullback low is the lowest Low of this many completed sessions, tonight included (a tie goes to the more recent)
+SB_L1_EMA_FROM_ABOVE_SESSIONS = 10  # R5: at least one close above the EMA in this many sessions before the pullback-low session
 SB_WEEKLY_EMA_SPANS = (50, 200)  # weekly EMAs Path B reads; the daily 50 and 200 come from SB_EMA_SPANS
 
 # L2 R3: the 4th exhaustion bucket, weekly MACD histogram contraction (rule 3)
@@ -169,6 +174,65 @@ def _peak_below_ema21_pct(close: pd.Series) -> float | None:
     return float(below.max()) if len(below) else None
 
 
+def _pullback_low_pos(low: pd.Series) -> int:
+    """Position (in `low`) of the lowest Low of the last SB_L1_EMA_TOUCH_SESSIONS sessions, tonight included.
+    On a tie the more recent session wins."""
+    window = low.to_numpy()[-SB_L1_EMA_TOUCH_SESSIONS:]
+    return len(low) - 1 - int(np.argmin(window[::-1])) if len(window) else -1
+
+
+def _from_above(close: pd.Series, ema: pd.Series, pos: int) -> bool | None:
+    """R5 test 1: at least one close above the EMA in the SB_L1_EMA_FROM_ABOVE_SESSIONS sessions before
+    session `pos`, each against that session's own EMA value in `ema`. None when those sessions do not all
+    exist or the EMA is not warmed up for any of them (not enough history to run the test)."""
+    start = pos - SB_L1_EMA_FROM_ABOVE_SESSIONS
+    if start < 0:
+        return None
+    ema_before = ema.iloc[start:pos]
+    if ema_before.isna().any():
+        return None
+    return bool((close.iloc[start:pos] > ema_before).any())
+
+
+def ema_support_readings(close: pd.Series, low: pd.Series, ema: pd.Series) -> dict:
+    """The R5 inputs for one EMA (the decision is rules_engine.ema_supports): `ema` is the EMA value each
+    session is compared with, aligned to `close` and `low` (NaN where not computable; for a weekly EMA
+    the same value on every row). Returns from_above (test 1) and low_dist_pct, the pullback low's percent
+    distance from the EMA of its own session (positive above; None when not computable)."""
+    pos = _pullback_low_pos(low)
+    if pos < 0 or pd.isna(ema.iloc[pos]):
+        return {"from_above": None, "low_dist_pct": None}
+    return {
+        "from_above": _from_above(close, ema, pos),
+        "low_dist_pct": float(100 * (low.iloc[pos] / ema.iloc[pos] - 1)),
+    }
+
+
+def _daily_ema_series(close: pd.Series, span: int) -> pd.Series:
+    """EMA(span) of every session, NaN until it is warmed up (span closes, as everywhere else)."""
+    ema = close.ewm(span=span, adjust=False).mean()
+    ema.iloc[:span - 1] = np.nan
+    return ema
+
+
+def _support_columns(df: pd.DataFrame, weekly_ema: dict) -> dict:
+    """The R5 broadcast columns: the pullback low (and its date), and per EMA (names as in
+    rules_engine.PROXIMITY_EMAS) sb_sup_<name>_from_above and sb_sup_<name>_low_dist_pct. `weekly_ema` maps
+    each weekly span to tonight's weekly EMA (None when not computable)."""
+    close, low = df["close"], df["low"]
+    pos = _pullback_low_pos(low)
+    out = {"sb_pullback_low": float(low.iloc[pos]), "sb_pullback_low_date": df["date"].iloc[pos].strftime("%Y-%m-%d")}
+    series = {f"daily_ema{span}": _daily_ema_series(close, span) for span in (50, 200)}
+    for span in SB_WEEKLY_EMA_SPANS:
+        value = weekly_ema.get(span)
+        series[f"weekly_ema{span}"] = pd.Series(np.nan if value is None else value, index=close.index)
+    for name, ema in series.items():
+        readings = ema_support_readings(close, low, ema)
+        out[f"sb_sup_{name}_from_above"] = readings["from_above"]
+        out[f"sb_sup_{name}_low_dist_pct"] = readings["low_dist_pct"]
+    return out
+
+
 def _weekly_readings(done: pd.DataFrame, close_now: float) -> dict:
     """The R3 weekly readings from every completed session fetched (not the 15-month cut, so the EMAs
     and the MACD are well warmed up): tonight's close against the weekly EMA50 and EMA200 as of the last
@@ -179,10 +243,9 @@ def _weekly_readings(done: pd.DataFrame, close_now: float) -> dict:
     closes = weekly["close"] if len(weekly) else pd.Series(dtype=float)
     out = {}
     for span in SB_WEEKLY_EMA_SPANS:
-        out[f"sb_wk_ema{span}_dist_pct"] = (
-            None if len(closes) < span
-            else float(100 * (close_now / closes.ewm(span=span, adjust=False).mean().iloc[-1] - 1))
-        )
+        ema = None if len(closes) < span else float(closes.ewm(span=span, adjust=False).mean().iloc[-1])
+        out[f"sb_wk_ema{span}"] = ema
+        out[f"sb_wk_ema{span}_dist_pct"] = None if ema is None else float(100 * (close_now / ema - 1))
     hist = [None] * SB_L2_MACD_HIST_WEEKS
     if len(closes) >= SB_L2_MACD_MIN_WEEKS:
         values = macd_hist(closes, *SB_L2_MACD_PARAMS)
@@ -198,7 +261,7 @@ def add_short_bursts_indicators(df: pd.DataFrame, now: datetime | None = None) -
     sb_wk_bars, sb_wk_last, and sb_wk_end, that week's last trading day), the EMA distances
     (sb_dist_ema*_pct, negative below the EMA), sb_below_ema21_pct (positive below) and
     sb_partial_dropped, and (R3) sb_peak_below_ema21_pct, the weekly EMA50/EMA200 distances
-    (sb_wk_ema*_dist_pct) and the last three weekly MACD histogram bars (sb_macd_h1..h3, newest first; the veto reads h1 and h2). Returns an empty frame when no completed session is left."""
+    (sb_wk_ema*_dist_pct; sb_wk_ema* are the EMA values) and the last three weekly MACD histogram bars (sb_macd_h1..h3, newest first; the veto reads h1 and h2), and (R5) the EMA-support inputs: sb_pullback_low (+ _date) and sb_sup_<ema>_from_above / _low_dist_pct for the four EMAs. Returns an empty frame when no completed session is left."""
     df = df.copy().sort_values("date").reset_index(drop=True)
     done = completed_sessions(df, now or now_et())
     partial_dropped = len(done) < len(df)
@@ -235,6 +298,7 @@ def add_short_bursts_indicators(df: pd.DataFrame, now: datetime | None = None) -
     broadcast["sb_below_ema21_pct"] = _below_ema_pct(df["close"], 21)
     broadcast["sb_peak_below_ema21_pct"] = _peak_below_ema21_pct(df["close"])
     broadcast.update(_weekly_readings(done, float(df["close"].iloc[-1])))
+    broadcast.update(_support_columns(df, {span: broadcast[f"sb_wk_ema{span}"] for span in SB_WEEKLY_EMA_SPANS}))
     broadcast["sb_partial_dropped"] = partial_dropped
     for key, value in broadcast.items():
         df[key] = value

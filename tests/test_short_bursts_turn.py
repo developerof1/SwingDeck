@@ -46,7 +46,7 @@ def weekly_type(w3, w2, w1):
         ((30.00, 30.00, 31.99), "rise"),   # T1 (R4: was "none" under the 2.0-point minimum)
         ((30.00, 30.00, 32.00), "rise"),   # T2
         ((30.00, 28.00, 31.00), "rise"),   # T3
-        ((30.00, 33.00, 36.00), "rise"),   # T4
+        ((30.00, 33.00, 36.00), "none"),   # T4 (R5: was "rise"; the 2nd up day no longer counts - F2 in the R5 note)
         ((40.00, 34.00, 31.00), "decel"),  # T5
         ((40.00, 34.00, 30.99), "none"),   # T6
         ((40.00, 38.00, 32.00), "none"),   # T7
@@ -160,7 +160,7 @@ def outcome(**changes):
         (DAILY_DECEL, (L1_PASS, [], "both")),                                   # G3, daily decel
         ({**NO_DAILY, **NO_WEEKLY}, (L1_FAIL, ["turn"], "none")),               # G4
         ({"sb_wk_d": 50.0}, (L1_FAIL, ["weekly"], "both")),                     # G6
-        ({"sb_k_prev2": 44.0, "sb_k_prev": 46.0, "sb_k": 50.0}, (L1_FAIL, ["daily"], "both")),  # G7
+        ({"sb_k_prev2": 47.0, "sb_k_prev": 46.0, "sb_k": 50.0}, (L1_FAIL, ["daily"], "both")),  # G7 (R5: k_prev2 44 -> 47 so 50 is the first up day)
         ({**NO_DAILY, **NO_WEEKLY, "sb_atr_pct": 2.99}, (L1_FAIL, ["atr", "turn"], "none")),    # G8
     ],
     ids=["G1-rise", "G1-decel", "G2", "G3", "G3-decel", "G4", "G6", "G7", "G8"],
@@ -182,7 +182,7 @@ def test_g5_either_mode(monkeypatch, changes, expected):
 
 
 def test_g9_yesterdays_turn_does_not_carry_over():
-    yesterday = evaluate_stock("XYZ", row_df(sb_k_prev2=30.0, sb_k_prev=32.0, sb_k=35.0))
+    yesterday = evaluate_stock("XYZ", row_df(sb_k_prev2=33.0, sb_k_prev=32.0, sb_k=35.0))  # R5: k_prev2 30 -> 33, a first up day
     today = evaluate_stock("XYZ", row_df(sb_k_prev2=32.0, sb_k_prev=35.0, sb_k=30.0))
     assert yesterday.l1_state == L1_PASS
     assert today.l1_state == L1_FAIL and today.diagnostics["fail_reasons"] == ["turn"]

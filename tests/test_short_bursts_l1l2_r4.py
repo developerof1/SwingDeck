@@ -41,7 +41,7 @@ from tests.test_short_bursts_combine import (
     stored_row,
     watchlist_tickers,
 )
-from tests.test_short_bursts_r3 import MACD_CONTRACTING, row_df
+from tests.test_short_bursts_r3 import MACD_CONTRACTING, bounce, row_df
 
 
 def l1(**changes):
@@ -127,7 +127,7 @@ def test_confluence_needs_a_daily_and_a_weekly_ema(emas, expected):
     assert ema_confluence(emas) is expected
 
 
-CONFLUENT = {"sb_dist_ema200_pct": -1.0, "sb_wk_ema50_dist_pct": 2.0}  # daily EMA200 and weekly EMA50 within 3%
+CONFLUENT = {**bounce("daily_ema200", 1.0), **bounce("weekly_ema50", 2.0)}  # daily EMA200 and weekly EMA50 both bounced (R5: close -1.0 -> +1.0)
 TIER_B = {"sb_below_ema21_pct": 7.0, "sb_peak_below_ema21_pct": 7.0}  # no capitulation, under 8% below EMA21
 
 
@@ -139,9 +139,9 @@ def evaluated(**changes):
 def test_c1_c2_c3_the_flag_is_logged_from_the_proximity_list():
     d = evaluated(**CONFLUENT).diagnostics
     assert d["ema_proximity_emas"] == ["weekly_ema50", "daily_ema200"] and d["ema_confluence"] is True
-    d = evaluated(sb_dist_ema200_pct=-1.0, sb_dist_ema50_pct=-2.0).diagnostics  # C2: both daily
+    d = evaluated(**bounce("daily_ema200", 1.0), **bounce("daily_ema50", 2.0)).diagnostics  # C2: both daily (R5: closes -1.0/-2.0 -> +1.0/+2.0)
     assert d["ema_proximity_emas"] == ["daily_ema50", "daily_ema200"] and d["ema_confluence"] is False
-    d = evaluated(sb_wk_ema50_dist_pct=2.0, sb_below_ema21_pct=7.0).diagnostics  # C3: weekly only
+    d = evaluated(**bounce("weekly_ema50", 2.0), sb_below_ema21_pct=7.0).diagnostics  # C3: weekly only
     assert d["ema_proximity_emas"] == ["weekly_ema50"] and d["ema_confluence"] is False
 
 

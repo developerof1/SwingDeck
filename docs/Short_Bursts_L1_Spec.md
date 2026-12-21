@@ -307,3 +307,39 @@ New in `diagnostics`: `weekly_macd_veto`, `sb_weekly_macd_gate`, `ema_confluence
 ## Not run
 - The acceptance replay on real price history (ALB, SOUN, SYF, ETN turns; AGCO, ONON, TROW, ADBE vetoes): no Tiingo key or CSVs locally.
 - Before/after counts on the live universe: "after" exists only once the reset queue has drained.
+
+---
+
+# L1 R5 as built (2026-12-21): first up day only, EMA as support for a bounce
+
+Change note: `Short_Bursts_L1_ChangeNote_R5_2026-12-21.md` (same folder). L1 only; it supersedes the R4 (2026-12-20) daily rise and the R3 / R4 "close within +/-3% of the EMA" test. Stretch Path A and Max Stretch Carry, the weekly D / ATR% / daily K / weekly MACD gates, every stochastic and MACD setting, L2, combine, tiers (a Path-B-only name is still tier B), row text, UI, Momentum Continuation and the nightly job are untouched.
+
+## Rules, as built
+- **Daily rise (rule 5):** `rise` needs `K[t] > K[t-1]` **and** `K[t-1] <= K[t-2]` (rounded changes, `SB_L1_TURN_DECIMALS`), so a name shows up on the first up day only. The weekly rise is unchanged (`turn_type(..., first_up_only=False)`), and so is the daily deceleration path and the daily K < 50 gate. A second up day is `none` (a decel needs a prior fall of 1.0, so it cannot rescue it). Switch: `SB_L1_DAILY_RISE_FIRST_UP_ONLY`.
+- **EMA as support (Path B and the confluence badge):** each of daily EMA50 / EMA200 and weekly EMA50 / EMA200 counts only when all three hold. The pullback low is the lowest Low of the last `SB_L1_EMA_TOUCH_SESSIONS` (5) completed sessions, tonight included; a tie goes to the more recent. (1) **From above:** at least one close above the EMA in the `SB_L1_EMA_FROM_ABOVE_SESSIONS` (10) sessions before the pullback-low session. (2) **Reached it:** the pullback low is within `SB_L1_EMA_PROXIMITY_PCT` (3.0) percent of the EMA, either side, inclusive. (3) **Holding:** tonight's close is at or above the EMA and no more than 3.0 percent above it, inclusive. Daily EMAs use each session's own EMA value; weekly EMAs use tonight's value (last completed week) for all three tests. `ema_proximity_emas` lists the EMAs that pass all three and `ema_proximity_pass` is true when it is not empty; Path B and the confluence badge / promotion both read it (confluence still needs one daily and one weekly EMA from the list).
+- **Split between gates and decision:** `gates.py` computes the inputs (`ema_support_readings`: `from_above` and the pullback low's percent distance from its own session's EMA) into `sb_pullback_low`, `sb_pullback_low_date` and `sb_sup_<ema>_from_above` / `sb_sup_<ema>_low_dist_pct`; `rules_engine.ema_supports` makes the call with the thresholds from the config block.
+
+## Config (top of `gates.py`)
+New: `SB_L1_DAILY_RISE_FIRST_UP_ONLY` True, `SB_L1_EMA_TOUCH_SESSIONS` 5, `SB_L1_EMA_FROM_ABOVE_SESSIONS` 10. `SB_L1_EMA_PROXIMITY_PCT` 3.0 is kept and now serves tests 2 and 3.
+
+## Logged fields
+New in `diagnostics`, each test's piece on its own: `pullback_low`, `pullback_low_date`, and per EMA (`weekly_ema50`, `weekly_ema200`, `daily_ema50`, `daily_ema200`) `<ema>_from_above` (true / false / null) and `<ema>_low_dist_pct` (2 decimals, positive above the EMA). The existing `<ema>_dist_pct` is test 3's close distance. Null when not computable.
+
+## Decisions and defaults
+- **Not enough history:** `from_above` is null (the EMA does not count) when the 10 sessions before the pullback low do not all exist or the EMA is not warmed up for all of them (a daily EMA is warmed from its span-th close, as everywhere else); the pullback low's distance is null when the EMA is not warmed up at that session. The note says such an EMA does not count and gives no partial-window rule, so a short window is not evaluated on the sessions that do exist.
+- The 10 sessions and the 5 touch sessions are daily sessions for weekly EMAs too (the note: weekly EMAs use tonight's value for all three tests). The weekly EMA200 is still null on the live fetch (R3), so it never counts.
+- The EMA series is computed on the same 15-month daily frame as the existing daily EMA distances (weekly EMAs on the full completed history, as in R3).
+
+## Fixtures changed (superseded by Rule 1 or Rule 2; nothing else was changed to pass)
+- Base `row_df` (`test_short_bursts.py`, `test_short_bursts_r3.py`): `sb_k_prev2` 34 -> 36, so tonight's K 40 is the first up day.
+- `test_short_bursts.py::test_daily_gate_cases`: "K 49.99, rising" `k_prev2` 44 -> 46; "K between 30 and 50, rising" `k_prev2` 34 -> 36.
+- `test_short_bursts_turn.py`: T4 (30, 33, 36) "rise" -> "none"; G7 `sb_k_prev2` 44 -> 47; G9 "yesterday" `sb_k_prev2` 30 -> 33.
+- `test_short_bursts_r3.py`: P1-P5, P7-P10, the capitulation Path-B-only row and I1 now give the EMA a bounce shape through a `bounce(...)` helper (P2's close -2.5% below became a pullback low 2.5% below with the close back above; P3 tests the edges on the low and on the close; P4 tests the low falling too far and logs `daily_ema200_low_dist_pct`; closes that sat -1% / -2% below an EMA in P5, P8, P9, I1 now sit above it); P9 also `sb_k_prev2` 44 -> 46. P6 and the others are unchanged.
+- `test_short_bursts_l1l2_r4.py`: C1-C3 and the confluence rows built on `CONFLUENT` use the same helper (daily EMA200 close -1.0 -> +1.0, C2's daily closes -1.0 / -2.0 -> +1.0 / +2.0).
+
+## Fixtures added
+`tests/test_short_bursts_l1_r5.py`: F1-F6, E1-E11 and the cases around them (pullback-low pick and tie, window edges, history limits, weekly EMA on real prices, logged fields).
+
+## Not run
+- The replay on real price history: no Tiingo key or CSVs locally.
+- Before/after counts on the live universe. **No queue reset was run** (the note forbids it); the next nightly run picks up the new rules and rows update as the queue drains.

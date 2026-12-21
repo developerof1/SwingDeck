@@ -36,7 +36,7 @@ def row_df(**changes) -> pd.DataFrame:
     row = {
         "date": pd.Timestamp("2026-11-27"), "close": 50.0, "high": 51.0, "low": 49.0, "volume": 1_000_000,
         "sb_wk_bars": 40, "sb_wk_k": 22.0, "sb_wk_d": 20.0,
-        "sb_k": 40.0, "sb_k_prev": 35.0, "sb_k_prev2": 34.0,
+        "sb_k": 40.0, "sb_k_prev": 35.0, "sb_k_prev2": 36.0,  # R5: 40 is the first up day (a second up day no longer turns the daily)
         "sb_wk_k2": 19.0, "sb_wk_k3": 18.0, "sb_wk_end": "2026-11-27",
         "sb_roc_pct": -2.0, "sb_atr_pct": 4.0, "sb_below_ema21_pct": 7.0,
         "sb_wk_last": "2026-11-27", "sb_partial_dropped": False,
@@ -130,38 +130,59 @@ def test_the_peak_is_recomputed_from_bars_each_night_not_stored():
 
 # --- P1-P10: EMA Proximity Path B ------------------------------------------------------------------
 
+EMA_CLOSE_COLUMN = {
+    "weekly_ema50": "sb_wk_ema50_dist_pct", "weekly_ema200": "sb_wk_ema200_dist_pct",
+    "daily_ema50": "sb_dist_ema50_pct", "daily_ema200": "sb_dist_ema200_pct",
+}
+
+
+def bounce(name, close_dist, low_dist=-1.0, from_above=True) -> dict:
+    """Row columns that give one EMA the R5 bounce shape (L1 R5, 2026-12-21): the price came from above
+    (`from_above`), the pullback low sat `low_dist` percent from the EMA and the close `close_dist` percent
+    above it. Defaults pass all three tests; change one value to fail that test."""
+    return {
+        EMA_CLOSE_COLUMN[name]: close_dist,
+        f"sb_sup_{name}_from_above": from_above, f"sb_sup_{name}_low_dist_pct": low_dist,
+    }
+
+
 def path_b(**changes):
     """Path A fails (4.0% below EMA21, peak 4.0%); override the EMA distances to put Path B in or out."""
     return l1(sb_below_ema21_pct=4.0, sb_peak_below_ema21_pct=4.0, **changes)
 
 
 def test_p1_within_plus_3_of_weekly_ema200():
-    d = path_b(sb_wk_ema200_dist_pct=dist(102, 100)).diagnostics
+    d = path_b(**bounce("weekly_ema200", dist(102, 100))).diagnostics
     assert (d["ema_proximity_pass"], d["ema_proximity_emas"], d["l1_path"]) == (True, ["weekly_ema200"], "B")
     assert d["weekly_ema200_dist_pct"] == 2.0
 
 
 def test_p2_within_minus_3_of_daily_ema50():
-    d = path_b(sb_dist_ema50_pct=dist(97.5, 100)).diagnostics
+    # R5: the old fixture put the CLOSE at 97.5 (under the EMA); now the pullback LOW is 97.5 and the close is back above
+    d = path_b(**bounce("daily_ema50", dist(101, 100), low_dist=dist(97.5, 100))).diagnostics
     assert (d["ema_proximity_pass"], d["ema_proximity_emas"]) == (True, ["daily_ema50"])
 
 
 def test_p3_exactly_on_the_boundary_is_inclusive():
-    # dist(97, 100) may land a hair either side of -3.0 as a float; the tolerance covers it
-    for value in (dist(97, 100), dist(103, 100), -3.0, 3.0):
-        assert path_b(sb_dist_ema200_pct=value).diagnostics["ema_proximity_pass"] is True
+    # dist(97, 100) may land a hair either side of -3.0 as a float; the tolerance covers it. R5: the pullback
+    # low is tested at both edges, and the close at its upper edge (it may not be below the EMA at all).
+    for low in (dist(97, 100), dist(103, 100), -3.0, 3.0):
+        assert path_b(**bounce("daily_ema200", 1.0, low_dist=low)).diagnostics["ema_proximity_pass"] is True
+    for close in (dist(103, 100), 3.0, 0.0):
+        assert path_b(**bounce("daily_ema200", close)).diagnostics["ema_proximity_pass"] is True
 
 
 def test_p4_just_outside_the_boundary_does_not_contribute():
-    d = path_b(sb_dist_ema200_pct=dist(96.9, 100)).diagnostics
+    # R5: the pullback low (96.9) fell too far; the close (101) is fine
+    d = path_b(**bounce("daily_ema200", dist(101, 100), low_dist=dist(96.9, 100))).diagnostics
     assert (d["ema_proximity_pass"], d["ema_proximity_emas"], d["l1_path"]) == (False, [], None)
     # the rounded logged copy (2 decimals) must not decide: -3.004 logs as -3.0 but is outside
-    d = path_b(sb_dist_ema200_pct=-3.004).diagnostics
-    assert d["daily_ema200_dist_pct"] == -3.0 and d["ema_proximity_pass"] is False
+    d = path_b(**bounce("daily_ema200", 1.0, low_dist=-3.004)).diagnostics
+    assert d["daily_ema200_low_dist_pct"] == -3.0 and d["ema_proximity_pass"] is False
 
 
 def test_p5_multiple_emas_in_range_are_all_listed():
-    d = path_b(sb_wk_ema200_dist_pct=1.0, sb_dist_ema200_pct=-2.0).diagnostics
+    d = path_b(**bounce("weekly_ema200", 1.0), **bounce("daily_ema200", 2.0)).diagnostics  # R5: daily close -2.0 -> +2.0
     assert d["ema_proximity_emas"] == ["weekly_ema200", "daily_ema200"]
 
 
@@ -173,24 +194,24 @@ def test_p6_no_ema_in_range_fails_on_stretch():
 
 
 def test_p7_path_b_alone_is_tier_b_and_logs_path_b():
-    d = path_b(sb_dist_ema50_pct=0.5).diagnostics
+    d = path_b(**bounce("daily_ema50", 0.5)).diagnostics
     assert (d["stretch_tier"], d["l1_path"], d["sb_stretch_gate"]) == ("B", "B", True)
 
 
 def test_p8_both_paths_take_tier_a_from_path_a():
-    result = l1(sb_below_ema21_pct=9.0, sb_peak_below_ema21_pct=9.0, sb_dist_ema50_pct=-2.0)
+    result = l1(sb_below_ema21_pct=9.0, sb_peak_below_ema21_pct=9.0, **bounce("daily_ema50", 2.0))  # R5: close -2.0 -> +2.0
     assert (result.diagnostics["stretch_tier"], result.diagnostics["l1_path"]) == ("A", "A+B")
     assert result.l1_state == L1_PASS
 
 
 def test_p9_path_b_passing_does_not_excuse_the_other_gates():
-    result = path_b(sb_wk_ema50_dist_pct=-1.0, sb_k=55.0, sb_k_prev=45.0, sb_k_prev2=44.0)
+    result = path_b(**bounce("weekly_ema50", 1.0), sb_k=55.0, sb_k_prev=45.0, sb_k_prev2=46.0)  # R5: close -1.0 -> +1.0; k_prev2 44 -> 46 (a first up day)
     assert result.l1_state == L1_FAIL and result.diagnostics["fail_reasons"] == ["daily"]
     assert result.diagnostics["ema_proximity_pass"] is True
 
 
 def test_p10_an_uncomputable_ema_is_null_and_the_others_are_still_checked():
-    d = path_b(sb_wk_ema200_dist_pct=None, sb_dist_ema50_pct=1.5).diagnostics
+    d = path_b(**bounce("weekly_ema200", None), **bounce("daily_ema50", 1.5)).diagnostics
     assert d["weekly_ema200_dist_pct"] is None
     assert d["ema_proximity_emas"] == ["daily_ema50"] and d["l1_path"] == "B"
     d = path_b(sb_wk_ema200_dist_pct=float("nan")).diagnostics  # NaN counts as not computable too
@@ -203,7 +224,7 @@ def test_path_b_with_every_ema_null_fails():
 
 def test_path_b_only_in_capitulation_keeps_tier_a():
     """Decided by Satwik 2026-12-16: the R2 capitulation rule still gives tier A on a Path-B-only row."""
-    d = path_b(sb_dist_ema50_pct=0.5, sb_roc_pct=-20.0).diagnostics
+    d = path_b(**bounce("daily_ema50", 0.5), sb_roc_pct=-20.0).diagnostics
     assert (d["l1_path"], d["capitulation"], d["stretch_tier"]) == ("B", True, "A")
 
 
@@ -307,7 +328,7 @@ MACD_CONTRACTING = {"sb_macd_h1": -1.0, "sb_macd_h2": -3.0, "sb_macd_h3": -5.0}
 
 def test_i1_path_b_with_only_the_macd_bucket_is_developing():
     result = evaluate_short_bursts("XYZ", row_df(
-        sb_below_ema21_pct=4.0, sb_peak_below_ema21_pct=4.0, sb_dist_ema200_pct=-1.0, **MACD_CONTRACTING))
+        sb_below_ema21_pct=4.0, sb_peak_below_ema21_pct=4.0, **bounce("daily_ema200", 1.0), **MACD_CONTRACTING))  # R5: close -1.0 -> +1.0
     d = result.diagnostics
     assert (result.l1.l1_state, d["l1_path"], d["stretch_tier"]) == (L1_PASS, "B", "B")
     assert (result.l2.result, result.l2.pass_reasons, d["macd_hist_pass"]) == (L2_PASS, ["macd_hist"], True)
