@@ -1,10 +1,8 @@
-"""Short Bursts L1L2 R4 (docs/Short_Bursts_L1L2_ChangeNote_R4_2026-12-20.md): the weekly MACD histogram veto
-(V1-V8), EMA confluence (C1-C8), the Qualified -> Primed rename (R1-R4), the stochastic period split (SP1-SP3)
-and the integration cases (I1-I3). The turn fixtures T1-T9 are in test_short_bursts_turn.py (they replace its R2
-cases); I4 is the rest of the suite and I5 the queue reset, which is a job step and not a unit test.
+"""Short Bursts L1L2 R4 (docs/Short_Bursts_L1L2_ChangeNote_R4_2026-12-20.md, the corrected note): the weekly MACD
+histogram veto (V1-V7), EMA confluence promotion (C1-C6 and the badge), the Qualified -> Primed rename, the single
+SB_STOCH (7,3,3) and the turn through L1. The turn fixtures T1-T6 are in test_short_bursts_turn.py.
 
-Rule 3 as built (Satwik, 2026-12-20): the note's conviction levels do not exist in the code, so EMA confluence takes a
-tier-B L2 pass from Developing to Primed instead; C5-C8 and I3 are written against that mapping, not conviction.
+Rule 3: the code has no conviction levels; EMA confluence takes a tier-B L2 pass from Developing to Primed.
 """
 
 import json
@@ -13,7 +11,7 @@ import re
 import pandas as pd
 import pytest
 
-from src.data_engine import resample_ohlcv, stochastic
+from src.data_engine import stochastic
 from src.setups import momentum_continuation, short_bursts
 from src.setups.short_bursts import combine as sb_combine
 from src.setups.short_bursts import gates
@@ -277,42 +275,23 @@ def test_the_job_summary_line_says_primed(capsys):
     assert "1 Primed, 1 Developing, 0 Monitored" in line and "Qualified" not in line
 
 
-# --- SP1-SP3: the stochastic period split -------------------------------------------------------------------
+# --- the stochastic is one SB_STOCH (7,3,3) for both timeframes ----------------------------------------------
 
-def sp_frame():
+def test_one_stoch_constant_for_both_timeframes():
+    assert gates.SB_STOCH == (7, 3, 3)
+    assert not [n for n in dir(gates) if n.startswith("SB_STOCH_")]  # the 2026-12-20 daily/weekly split is gone
+
+
+def test_daily_and_weekly_k_both_use_7_3_3():
     days = trading_days("2026-11-27", 320)
     df = prices(walk(320, seed=5, drift=-0.001, sigma=0.02), days, wick=0.02)
-    return df, add_short_bursts_indicators(df, now=et("2026-11-30T10:00"))
-
-
-def test_sp_config():
-    assert (gates.SB_STOCH_DAILY_PERIOD, gates.SB_STOCH_WEEKLY_PERIOD) == (7, 14)
-    assert (gates.SB_STOCH_K_SMOOTH, gates.SB_STOCH_D_SMOOTH) == (3, 3)
-    assert not hasattr(gates, "SB_STOCH")
-
-
-def test_sp1_daily_k_uses_period_7():
-    _, out = sp_frame()
-    expected = stochastic(out.drop(columns=[c for c in out.columns if c.startswith("sb_")]), 7, 3, 3)[0]
-    assert out["sb_k"].iloc[-1] == pytest.approx(expected.iloc[-1])
-    assert out["sb_k"].iloc[-1] != pytest.approx(stochastic(out, 14, 3, 3)[0].iloc[-1])
-
-
-def test_sp2_weekly_k_uses_period_14():
-    _, out = sp_frame()
-    weekly = completed_weekly(out.drop(columns=[c for c in out.columns if c.startswith("sb_")]))
-    k14, d14 = stochastic(weekly, 14, 3, 3)
+    out = add_short_bursts_indicators(df, now=et("2026-11-30T10:00"))
+    base = out.drop(columns=[c for c in out.columns if c.startswith("sb_")])
     row = out.iloc[-1]
-    assert row["sb_wk_k"] == pytest.approx(k14.iloc[-1]) and row["sb_wk_d"] == pytest.approx(d14.iloc[-1])
-    assert row["sb_wk_k2"] == pytest.approx(k14.iloc[-2]) and row["sb_wk_k3"] == pytest.approx(k14.iloc[-3])
-    assert row["sb_wk_k"] != pytest.approx(stochastic(weekly, 7, 3, 3)[0].iloc[-1])
-
-
-def test_sp3_daily_and_weekly_differ_on_the_same_prices():
-    df, out = sp_frame()
-    weekly_as_daily = stochastic(resample_ohlcv(df, "W-FRI"), 7, 3, 3)[0]  # what the weekly was before this note
-    assert out.iloc[-1]["sb_wk_k"] != pytest.approx(weekly_as_daily.iloc[-2])  # last completed week is the second-last or last bar
-    assert out.iloc[-1]["sb_k"] != pytest.approx(out.iloc[-1]["sb_wk_k"])
+    assert row["sb_k"] == pytest.approx(stochastic(base, 7, 3, 3)[0].iloc[-1])
+    weekly_k, weekly_d = stochastic(completed_weekly(base), 7, 3, 3)
+    assert row["sb_wk_k"] == pytest.approx(weekly_k.iloc[-1]) and row["sb_wk_d"] == pytest.approx(weekly_d.iloc[-1])
+    assert row["sb_wk_k"] != pytest.approx(stochastic(completed_weekly(base), 14, 3, 3)[0].iloc[-1])
 
 
 # --- I1, I2: integration --------------------------------------------------------------------------------------
@@ -323,6 +302,11 @@ def test_i1_alb_like_a_tiny_rise_at_the_floor_passes_l1():
     assert result.l1_state == L1_PASS and result.diagnostics["sb_turn_source"] == "both"
     # the old rules needed +2.0 points (or a halving fall) and would have failed this one on the turn
     assert result.diagnostics["sb_daily_dk_now"] == pytest.approx(0.05)
+
+
+def test_deceleration_still_turns_a_timeframe_through_l1():
+    result = l1(sb_k=33.5, sb_k_prev=34.0, sb_k_prev2=40.0, sb_macd_h1=-3.0, sb_macd_h2=-5.0)  # T4-R4: 40, 34, 33.5
+    assert result.l1_state == L1_PASS and result.diagnostics["sb_daily_turn_type"] == "decel"
 
 
 def test_i2_agco_like_expanding_red_fails_on_the_weekly_macd_only():

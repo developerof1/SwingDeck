@@ -77,10 +77,9 @@ def test_weekly_gate_boundary_is_strictly_below_50(wk_d, expected):
     assert result.diagnostics["sb_weekly_gate"] is (expected == L1_PASS)
 
 
-# R1 rule 4: daily K below 50. The direction matters too (rule 5; since L1L2 R4, 2026-12-20, any strict rise in K
-# turns it), so every passing case here has K rising and only the daily gate decides. The old "falling but slowing"
-# cases passed on the deceleration path, which R4 removed: they are now rises at the same K, and the decel setups
-# live in test_short_bursts_turn.py (G3-decel) as fails on the turn.
+# R1 rule 4: daily K below 50. Since R2 the direction matters too (rule 5), so every case here has a
+# turn in its setup - k_prev2 is chosen to make a falling or flat K a deceleration - and only the daily
+# gate decides. R1's "K between 30 and 50, falling" (no turn) is superseded: see the fixture below.
 @pytest.mark.parametrize(
     "name, k, k_prev, k_prev2, expected",
     [
@@ -88,13 +87,13 @@ def test_weekly_gate_boundary_is_strictly_below_50(wk_d, expected):
         ("K >= 50 (above), falling", 55.0, 65.0, 90.0, L1_FAIL),
         ("K == 50 exactly, rising", 50.0, 45.0, 44.0, L1_FAIL),
         ("K == 50 exactly, falling", 50.0, 55.0, 70.0, L1_FAIL),
-        ("K 49.99, falling but slowing (no turn since R4)", 49.99, 55.0, 70.0, L1_FAIL),
+        ("K 49.99, falling but slowing", 49.99, 55.0, 70.0, L1_PASS),
         ("K 49.99, rising", 49.99, 45.0, 44.0, L1_PASS),
-        ("K between 30 and 50, falling but slowing (no turn since R4)", 40.0, 45.0, 57.0, L1_FAIL),
+        ("K between 30 and 50, falling but slowing", 40.0, 45.0, 57.0, L1_PASS),
         ("K between 30 and 50, rising", 40.0, 35.0, 34.0, L1_PASS),
-        ("K between 30 and 50, unchanged (no turn since R4)", 40.0, 40.0, 45.0, L1_FAIL),
-        ("K just above 30, rising", 30.01, 29.0, 46.0, L1_PASS),
-        ("K <= 30, rising", 25.0, 24.0, 36.0, L1_PASS),
+        ("K between 30 and 50, unchanged after a fall", 40.0, 40.0, 45.0, L1_PASS),
+        ("K just above 30, falling but slowing", 30.01, 35.0, 46.0, L1_PASS),
+        ("K <= 30, falling but slowing", 25.0, 28.0, 36.0, L1_PASS),
         ("K missing", float("nan"), 30.0, 29.0, L1_FAIL),
     ],
 )

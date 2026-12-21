@@ -1,4 +1,4 @@
-"""Short Bursts combine and UI (interim, change note L2 R2 2026-12-14): fixtures #27-#33 (status and
+"""Short Bursts combine and UI (change notes L2 R2 2026-12-14 and L1L2 R4 2026-12-20): fixtures #27-#33 (status and
 the QQQ segment), #34-#40 (row text) and ordering, plus what that note leaves unchanged - the regime
 header, pins, the QQQ regime feed and the dashboard rendering.
 

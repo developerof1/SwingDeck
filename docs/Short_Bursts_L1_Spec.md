@@ -281,29 +281,27 @@ Change note: `Short_Bursts_L1L2_ChangeNote_R3_2026-12-16.md` (same folder). It i
 
 ---
 
-# L1 + combine + UI R4 as built (2026-12-20): any-rise turn, weekly MACD veto, EMA confluence, Primed, stochastic split
+# L1 + combine + UI R4 as built (2026-12-20): minimum rise removed, weekly MACD veto, EMA confluence, Primed
 
-Change note: `Short_Bursts_L1L2_ChangeNote_R4_2026-12-20.md` (same folder; its "Build resolutions" win over its Rule 3). Not to be confused with the 2026-12-17 R4 above (Stochastic 14 -> 7). It supersedes the R2 turn definition, the L2 R2 "interim" status/row notes and every "Qualified" in this file (renamed **Primed**, status value `PRIMED`); the sections above stay as the history.
+Change note: `Short_Bursts_L1L2_ChangeNote_R4_2026-12-20.md` (same folder; the corrected version). Not to be confused with the 2026-12-17 R4 above (Stochastic 14 -> 7). It supersedes the R2 rise threshold, the L2 R2 "interim" status/row notes and every "Qualified" in this file (renamed **Primed**, status value `PRIMED`); the sections above stay as the history. A first build of this note the same day removed deceleration, split the stochastic (weekly 14) and added conviction fields; the first two were wrong and are rolled back, and the conviction fields were never built.
 
 ## Rules, as built
-- **Turn (L1 rule 5):** a timeframe turns when its K on the last completed bar is strictly greater than the bar before (daily `K[t] > K[t-1]`, weekly `K[W1] > K[W2]`), after rounding the change to `SB_L1_TURN_DECIMALS` (6) so float noise on a flat K is not a rise. Types are `rise` or `none` (null when a value is missing); no point threshold, no deceleration. `SB_L1_TURN_TIMEFRAMES` "both" / "either" unchanged. The change before that (`dk_prev`) is logged only.
+- **Turn (L1 rule 5):** `rise` is now any strict increase in K on the last bar (daily `K[t] > K[t-1]`, weekly `K[W1] > K[W2]`), after rounding the change to `SB_L1_TURN_DECIMALS` (6) so float noise on a flat K is not a rise. **Deceleration is unchanged** (`SB_L1_TURN_DECEL_RATIO` 0.5, `SB_L1_TURN_DECEL_MIN_PRIOR_PTS` 1.0): K fell at least 1.0 the bar before and today's change is at least half that decline smaller, flat included. Types are `rise`, `decel`, `none`; the six-values-or-none rule is as in R2. `SB_L1_TURN_TIMEFRAMES` unchanged.
 - **Weekly MACD veto (L1 rule 6):** fails when the weekly MACD(12,26,9) histogram of the last completed week is negative and below the week before (`H[W1] < H[W2]` and `H[W1] < 0`). No veto when either bar is not computable or `SB_L1_WEEKLY_MACD_VETO` is False. `fail_reasons` order: weekly, atr, stretch, daily, turn, weekly_macd. NOT_EVALUABLE (< 30 completed weeks) is checked first, unchanged.
-- **EMA confluence (combine):** `ema_confluence` is true when `ema_proximity_emas` has a daily EMA and a weekly EMA. Combine: L2 PASS and (tier A or confluence) = Primed; L2 PASS, tier B, no confluence = Developing; else Monitored. The tier and the QQQ label are untouched. Badge `EMA Confluence` on Primed and Developing rows via `Setup.badge_for` (the `.sd-badge` CSS); no row-text change. There are no conviction levels.
-- **Stochastic:** daily (7,3,3), weekly (14,3,3) (was 7 for both). MACD (12,26,9) unchanged.
+- **EMA confluence (combine):** `ema_confluence` is true when `ema_proximity_emas` has a daily EMA and a weekly EMA. Combine: L2 PASS and (tier A or confluence) = Primed; L2 PASS, tier B, no confluence = Developing; else Monitored. The tier and the QQQ label are untouched. Badge `EMA Confluence` on Primed and Developing rows via `Setup.badge_for` (the `.sd-badge` CSS); no row-text change. There are no conviction levels, and the combine is no longer called "interim".
+- **Stochastic:** unchanged, one `SB_STOCH` (7,3,3) for daily and weekly.
 - **Primed:** `STATUS_PRIMED = "PRIMED"` and group `primed` in both setups, section header, count pill, empty-state copy, job summary line, roc-warnings `final_status`. Rows and pins stored before the rename (`ui_group` / `pinned_group` = `qualified`) are mapped to `primed` on read (`status_groups.normalize_group`) until rewritten. Momentum Continuation's logic is untouched.
 
 ## Config (top of `gates.py`)
-New: `SB_STOCH_DAILY_PERIOD` 7, `SB_STOCH_WEEKLY_PERIOD` 14, `SB_STOCH_K_SMOOTH` 3, `SB_STOCH_D_SMOOTH` 3, `SB_L1_WEEKLY_MACD_VETO` True, `SB_EMA_CONFLUENCE_DAILY` ("daily_ema50", "daily_ema200"), `SB_EMA_CONFLUENCE_WEEKLY` ("weekly_ema50", "weekly_ema200"). Removed: `SB_STOCH`, `SB_L1_TURN_RISE_MIN_PTS`, `SB_L1_TURN_DECEL_RATIO`, `SB_L1_TURN_DECEL_MIN_PRIOR_PTS`. `SB_L1_TURN_DECIMALS` kept.
+New: `SB_L1_WEEKLY_MACD_VETO` True, `SB_EMA_CONFLUENCE_DAILY` ("daily_ema50", "daily_ema200"), `SB_EMA_CONFLUENCE_WEEKLY` ("weekly_ema50", "weekly_ema200"). Removed: `SB_L1_TURN_RISE_MIN_PTS`. `SB_STOCH`, the decel constants and `SB_L1_TURN_DECIMALS` are kept.
 
 ## Logged fields
-New in `diagnostics`: `weekly_macd_veto`, `sb_weekly_macd_gate`, `ema_confluence`, `ema_confluence_promoted`; all null on a NOT_EVALUABLE row except `ema_confluence_promoted`, which combine sets false. `macd_hist_w1` / `macd_hist_w2` (R3, 4 decimals) are the note's `weekly_macd_hist_w1/w2`. `sb_*_turn_type` is now only `rise`, `none` or null. No `conviction` fields.
+New in `diagnostics`: `weekly_macd_veto`, `sb_weekly_macd_gate`, `ema_confluence`, `ema_confluence_promoted`; all null on a NOT_EVALUABLE row except `ema_confluence_promoted`, which combine sets false. `macd_hist_w1` / `macd_hist_w2` (R3, 4 decimals) are the note's `weekly_macd_hist_w1/w2`. No `conviction` fields.
 
-## Decisions (Satwik, 2026-12-20) and defaults
-- **Rule 3 correction:** the note's conviction boost was written against combine logic that no longer exists. Confluence promotes a tier-B L2 pass to Primed; the badge replaces the row-text tag; the "interim" combine label is dropped.
-- Status value upper case `PRIMED` (like the old value); the note writes "Primed".
-- A timeframe turns on its own last two K values. R2 required all six K values and gave neither timeframe a type if any was missing.
+## Decisions and defaults
+- Status value upper case `PRIMED`; the note writes "Primed".
 - The veto reads `sb_macd_h1` / `sb_macd_h2`, which exist only with at least 36 completed weekly closes (the L2 bucket's three-bar minimum), so a name with 30-35 weeks is evaluable but cannot be vetoed.
-- Weekly EMA200 is still null on the live fetch (R3 decision), so live confluence comes from the weekly EMA50 plus a daily EMA; fixtures use a synthetic weekly EMA200.
+- Weekly EMA200 is still null on the live fetch (R3 decision), so live confluence comes from the weekly EMA50 plus a daily EMA.
 - Queue: the queue is per ticker and evaluates every setup, so the reset re-evaluates Momentum Continuation rows too (same logic, new label); only Short Bursts rows were wiped. `scripts/full_reset.py` was not run.
 
 ## Not run

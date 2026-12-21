@@ -35,7 +35,7 @@ def to_dataframe(raw_prices: list[dict]) -> pd.DataFrame:
 def stochastic(df: pd.DataFrame, k_period: int, k_smooth: int, d_smooth: int) -> tuple[pd.Series, pd.Series]:
     """Stochastic %K/%D, periods as required parameters (no defaults, so no caller can pick
     up a period it did not choose) - each setup passes its own, e.g. stochastic(df, 7, 3, 3)
-    from its config constant (SB_STOCH_DAILY_PERIOD / SB_STOCH_WEEKLY_PERIOD, MC_STOCH), without touching any other caller's
+    from its config constant (SB_STOCH, MC_STOCH), without touching any other caller's
     periods. Shared across the daily series and, resampled, the weekly/monthly
     series, so every timeframe agrees on the formula."""
     low = df["low"].rolling(k_period).min()

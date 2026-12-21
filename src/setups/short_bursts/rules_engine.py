@@ -6,8 +6,8 @@ docs/Short_Bursts_L1_ChangeNote_R1_2026-12-09.md and ..._R2_2026-12-14.md). Pure
 and the 10-session peak below-EMA21 percent, "Max Stretch Carry" - or Path B, the close within +/-3% of a
 weekly or daily EMA50/EMA200.)
 
-(L1L2 R4, docs/Short_Bursts_L1L2_ChangeNote_R4_2026-12-20.md: the turn is any strict rise in K, daily 7,3,3 and
-weekly 14,3,3; a sixth gate vetoes a weekly MACD histogram that is negative and growing more negative; and
+(L1L2 R4, docs/Short_Bursts_L1L2_ChangeNote_R4_2026-12-20.md: a "rise" is any strict rise in K, with deceleration
+unchanged; a sixth gate vetoes a weekly MACD histogram that is negative and growing more negative; and
 `ema_confluence` is logged when the close is near a daily AND a weekly EMA - combine.py promotes on it.)
 
 L1 is the gate: PASS if all six hold - weekly D below SB_WEEKLY_D_MAX, ATR% at or above
@@ -30,6 +30,8 @@ from src.setups.short_bursts.gates import (
     SB_L1_EMA_PROXIMITY_PCT,
     SB_EMA_CONFLUENCE_DAILY,
     SB_EMA_CONFLUENCE_WEEKLY,
+    SB_L1_TURN_DECEL_MIN_PRIOR_PTS,
+    SB_L1_TURN_DECEL_RATIO,
     SB_L1_TURN_DECIMALS,
     SB_L1_TURN_TIMEFRAMES,
     SB_L1_WEEKLY_MACD_VETO,
@@ -57,6 +59,7 @@ FAIL_TURN = "turn"
 FAIL_WEEKLY_MACD = "weekly_macd"
 
 TURN_RISE = "rise"
+TURN_DECEL = "decel"
 TURN_NONE = "none"
 
 SOURCE_BOTH = "both"
@@ -155,30 +158,36 @@ def _daily_gate(k) -> bool:
 
 
 def _k_change(later, earlier) -> float | None:
-    """The change in K between two bars, rounded so a flat K that differs by float noise reads as 0;
-    None if either is missing."""
+    """The change in K between two bars, rounded for the boundary comparisons (so a flat K that differs by
+    float noise reads as 0); None if either is missing."""
     if not (_finite(later) and _finite(earlier)):
         return None
     return round(float(later - earlier), SB_L1_TURN_DECIMALS)
 
 
-def turn_type(dk_now: float | None) -> str | None:
-    """One timeframe's turn from its last K change: "rise" when K went up at all (strictly - flat and
-    falling are "none"), None when the change is unknown (a missing value turns nothing)."""
-    if dk_now is None:
-        return None
-    return TURN_RISE if dk_now > 0 else TURN_NONE
+def turn_type(dk_now: float, dk_prev: float) -> str:
+    """One timeframe's turn from its last two K changes. "rise": K went up at all on the last bar (strictly
+    greater - flat is not a rise; takes precedence). "decel": K had been falling and the last change is at
+    least SB_L1_TURN_DECEL_RATIO smaller than that decline, flat included. Otherwise "none"."""
+    if dk_now > 0:
+        return TURN_RISE
+    slowest_fall = round(dk_prev * (1 - SB_L1_TURN_DECEL_RATIO), SB_L1_TURN_DECIMALS)
+    if dk_prev <= -SB_L1_TURN_DECEL_MIN_PRIOR_PTS and dk_now >= slowest_fall:
+        return TURN_DECEL
+    return TURN_NONE
 
 
 def turn_fields(k, k_prev, k_prev2, wk_k1, wk_k2, wk_k3) -> dict:
     """Rule 5 from the last three daily K values (newest first) and those of the last three completed
-    weeks (W1 the latest): the logged turn fields, sb_turn_ok among them. Each timeframe turns on its own
-    last two K values; the earlier bar only feeds the logged prior change (sb_*_dk_prev, diagnostics only)."""
+    weeks (W1 the latest): the logged turn fields, sb_turn_ok among them. If any of the six is
+    missing, neither timeframe gets a turn type and sb_turn_ok is False."""
     daily_now, daily_prev = _k_change(k, k_prev), _k_change(k_prev, k_prev2)
     weekly_now, weekly_prev = _k_change(wk_k1, wk_k2), _k_change(wk_k2, wk_k3)
-    daily, weekly = turn_type(daily_now), turn_type(weekly_now)
-    daily_turns = daily == TURN_RISE
-    weekly_turns = weekly == TURN_RISE
+    daily = weekly = None
+    if None not in (daily_now, daily_prev, weekly_now, weekly_prev):
+        daily, weekly = turn_type(daily_now, daily_prev), turn_type(weekly_now, weekly_prev)
+    daily_turns = daily not in (None, TURN_NONE)
+    weekly_turns = weekly not in (None, TURN_NONE)
     if daily_turns and weekly_turns:
         source = SOURCE_BOTH
     elif daily_turns:
