@@ -121,7 +121,7 @@ def test_job_writes_a_short_bursts_block_beside_momentum_continuation(job):
 
     rows = {r["ticker"]: r for r in setups[SB]["results"]}
     assert set(rows) == set(FIXTURE)
-    group = {"QUALIFIED": "qualified", "DEVELOPING": "developing", "MONITORED": "other"}
+    group = {"PRIMED": "primed", "DEVELOPING": "developing", "MONITORED": "other"}
     for ticker, row in rows.items():
         assert row["status"] in group and row["ui_group"] == group[row["status"]] and row["sector"] == "S"
         assert row["evaluated_session"] == END
@@ -132,8 +132,8 @@ def test_job_writes_a_short_bursts_block_beside_momentum_continuation(job):
     assert {t: (r["l1_state"], r["l2_result"], r["status"], r["qqq_display"]) for t, r in rows.items()} == {
         "DOWN": ("FAIL", "FAIL", "MONITORED", "weak"), "UP": ("FAIL", "FAIL", "MONITORED", "weak"),
         "CRASH": ("FAIL", "FAIL", "MONITORED", "weak"), "SHORT": ("NOT_EVALUABLE", "NOT_EVALUABLE", "MONITORED", "weak"),
-        "NEW": ("NOT_EVALUABLE", "NOT_EVALUABLE", "MONITORED", "weak"), "DEEP": ("PASS", "PASS", "QUALIFIED", "weak"),
-        "SHAL": ("PASS", "PASS", "QUALIFIED", "weak"), "WEAK": ("PASS", "FAIL", "MONITORED", "weak"),
+        "NEW": ("NOT_EVALUABLE", "NOT_EVALUABLE", "MONITORED", "weak"), "DEEP": ("PASS", "PASS", "PRIMED", "weak"),
+        "SHAL": ("PASS", "PASS", "PRIMED", "weak"), "WEAK": ("PASS", "FAIL", "MONITORED", "weak"),
     }
     deep, shallow, weak = (rows[t]["diagnostics"] for t in ("DEEP", "SHAL", "WEAK"))
     assert (deep["stretch_tier"], deep["sb_l2_pass_reasons"], deep["sb_qqq_weak"]) == ("A", ["cpr"], True)
@@ -174,7 +174,7 @@ def test_job_writes_the_roc_warnings_file_and_the_summary_line(job):
     assert (crash["capitulation"], crash["stretch_tier"]) == ("true", "A")
     # One summary line for the run, with the counts (SHORT and NEW are the NOT_EVALUABLE ones).
     assert out.count("[short_bursts] 8 ticker(s)") == 1
-    assert "8 ticker(s) in this batch: 2 Qualified, 0 Developing, 6 Monitored, 2 NOT_EVALUABLE;" in out
+    assert "8 ticker(s) in this batch: 2 Primed, 0 Developing, 6 Monitored, 2 NOT_EVALUABLE;" in out
     assert "1 capitulation row(s) in short_bursts_roc_warnings.csv." in out
 
 
@@ -251,7 +251,7 @@ def test_dashboard_renders_short_bursts_rows_without_error(job, tmp_path, monkey
     for source, ticker in zip(doc["setups"][SB]["results"], names):
         rows.append({**source, "ticker": ticker, "name": f"{ticker} Inc"})
     assert {r["l1_state"] for r in rows} == {"PASS", "FAIL", "NOT_EVALUABLE"}
-    assert {r["status"] for r in rows} == {"QUALIFIED", "MONITORED"}  # SHAL was Developing before R3 (carry makes it tier A)
+    assert {r["status"] for r in rows} == {"PRIMED", "MONITORED"}  # SHAL was Developing before R3 (carry makes it tier A)
 
     app_dir = tmp_path / "app"
     (app_dir / "results").mkdir(parents=True)
@@ -271,14 +271,14 @@ def test_dashboard_renders_short_bursts_rows_without_error(job, tmp_path, monkey
     at.session_state["selected_watchlist_id"] = watchlist
     at.run()
     assert not at.exception, [e.value for e in at.exception]
-    # There are Qualified and Developing rows, so the section starts open; open the monitored list too.
+    # There are Primed and Developing rows, so the section starts open; open the monitored list too.
     at.toggle(key=f"sd_other_{watchlist}_{SB}").set_value(True).run()
     assert not at.exception, [e.value for e in at.exception]
 
     html = "\n".join(str(h.value) for h in at.html)
-    assert "Short Bursts" in html and "2 Qualified" in html and "6 Monitored" in html
+    assert "Short Bursts" in html and "2 Primed" in html and "6 Monitored" in html
     text = _text(html)
-    assert text.count("Oversold ✓ (deep) Exhaustion ✓ (cpr) | QQQ ✓ (weak)") == 2  # DEEP and SHAL, Qualified (SHAL was shallow/Developing before R3)
+    assert text.count("Oversold ✓ (deep) Exhaustion ✓ (cpr) | QQQ ✓ (weak)") == 2  # DEEP and SHAL, Primed (SHAL was shallow/Developing before R3)
     assert "Oversold ✓ Exhaustion ✕ (none passing)" in text  # WEAK
     assert "Oversold ✕ Exhaustion –" in text  # DOWN, UP, CRASH
     assert "Oversold (not enough history yet) Exhaustion –" in text  # SHORT and NEW
@@ -286,4 +286,4 @@ def test_dashboard_renders_short_bursts_rows_without_error(job, tmp_path, monkey
     assert text.count("21-day average") == 1
     assert "None" not in text  # no null printed as a literal
     # Momentum Continuation's own section, with none of its rows stored, still renders alongside.
-    assert "Momentum Continuation" in html and "0 Qualified" in html
+    assert "Momentum Continuation" in html and "0 Primed" in html

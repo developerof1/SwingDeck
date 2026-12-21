@@ -21,7 +21,7 @@ import streamlit as st
 from src import pins, user_store
 from src.setups import list_setups
 from src.setups.base import Setup
-from src.status_groups import GROUP_DEVELOPING, GROUP_OTHER, GROUP_QUALIFIED, GROUP_UNKNOWN
+from src.status_groups import GROUP_DEVELOPING, GROUP_OTHER, GROUP_PRIMED, GROUP_UNKNOWN, normalize_group
 from src.watchlist_store import all_watchlist_tickers, discover_watchlists, load_watchlist
 
 REPO_ROOT = os.path.dirname(__file__)
@@ -98,7 +98,7 @@ def maybe_trigger_catchup_refresh() -> None:
 
 
 DOT_GREEN, DOT_AMBER, DOT_NEUTRAL = "\U0001f7e2", "\U0001f7e1", "⚪"
-GROUP_DOT = {GROUP_QUALIFIED: DOT_GREEN, GROUP_DEVELOPING: DOT_AMBER, GROUP_OTHER: DOT_NEUTRAL, GROUP_UNKNOWN: DOT_NEUTRAL}
+GROUP_DOT = {GROUP_PRIMED: DOT_GREEN, GROUP_DEVELOPING: DOT_AMBER, GROUP_OTHER: DOT_NEUTRAL, GROUP_UNKNOWN: DOT_NEUTRAL}
 
 st.set_page_config(page_title="SwingDeck", layout="wide")
 
@@ -237,7 +237,7 @@ div[data-testid="stMarkdownContainer"] .sd-row {
     margin-top: 1.5rem;
 }
 /* Guarantees the same gap above the Other-monitored/errors toggles as the gap between
-   the Qualified and Developing sections above (.sd-section-spaced) - an empty Developing
+   the Primed and Developing sections above (.sd-section-spaced) - an empty Developing
    section's "No developing stocks..." caption has no element of its own to carry a
    margin-top, so this is a dedicated spacer rather than reusing that class directly. */
 .sd-toggle-spacer {
@@ -473,8 +473,8 @@ PINS_LOAD_ERROR_KEY = "pins_load_error"
 PIN_ERROR_KEY = "pin_error"
 PINS_RETRY_AT_KEY = "pins_retry_at"  # time.monotonic() before which a failed load is not retried
 PINS_RETRY_SECONDS = 30
-PINNABLE_GROUPS = (GROUP_QUALIFIED, GROUP_DEVELOPING)
-GROUP_NAME = {GROUP_QUALIFIED: "Qualified", GROUP_DEVELOPING: "Developing", GROUP_OTHER: "Monitored"}
+PINNABLE_GROUPS = (GROUP_PRIMED, GROUP_DEVELOPING)
+GROUP_NAME = {GROUP_PRIMED: "Primed", GROUP_DEVELOPING: "Developing", GROUP_OTHER: "Monitored"}
 WALL_TILES_PER_ROW = 3
 
 
@@ -684,9 +684,9 @@ def _bucket_by_group(results: list[dict], stale_tickers: set[str], sort_key=None
     stable-sorts each bucket so today's refreshed rows sit above yesterday's stale (dimmed) ones -
     list.sort() is stable, so within "fresh" and within "stale" the earlier ordering is left
     untouched."""
-    by_group: dict[str, list[dict]] = {GROUP_QUALIFIED: [], GROUP_DEVELOPING: [], GROUP_OTHER: [], GROUP_UNKNOWN: []}
+    by_group: dict[str, list[dict]] = {GROUP_PRIMED: [], GROUP_DEVELOPING: [], GROUP_OTHER: [], GROUP_UNKNOWN: []}
     for r in results:
-        by_group.setdefault(r.get("ui_group", GROUP_UNKNOWN), []).append(r)
+        by_group.setdefault(normalize_group(r.get("ui_group", GROUP_UNKNOWN)), []).append(r)
     for rows in by_group.values():
         if sort_key is not None:
             rows.sort(key=sort_key)
@@ -716,10 +716,10 @@ def render_setup_accordion(setup: Setup, setup_data: dict, watchlist_id: str, st
     errors = setup_data.get("errors", [])
 
     by_group = _bucket_by_group(results, stale_tickers, setup.sort_key_for)
-    qualified_rows = by_group[GROUP_QUALIFIED]
+    primed_rows = by_group[GROUP_PRIMED]
     developing_rows = by_group[GROUP_DEVELOPING]
     other_rows = by_group[GROUP_OTHER] + by_group[GROUP_UNKNOWN]
-    q, d, o = len(qualified_rows), len(developing_rows), len(other_rows)
+    q, d, o = len(primed_rows), len(developing_rows), len(other_rows)
 
     open_key = f"setup_open_{watchlist_id}_{setup.id}"
     if open_key not in st.session_state:
@@ -737,7 +737,7 @@ def render_setup_accordion(setup: Setup, setup_data: dict, watchlist_id: str, st
             f'<span class="sd-setup-title">{setup.label}</span>'
             "</div>"
             '<div class="sd-setup-pills">'
-            f"{DOT_GREEN} {q} Qualified · {DOT_AMBER} {d} Developing · {DOT_NEUTRAL} {o} Monitored"
+            f"{DOT_GREEN} {q} Primed · {DOT_AMBER} {d} Developing · {DOT_NEUTRAL} {o} Monitored"
             "</div>"
             "</div>"
         )
@@ -762,7 +762,7 @@ def render_setup_accordion(setup: Setup, setup_data: dict, watchlist_id: str, st
     if note:
         st.html(f'<div class="sd-setup-note">{note}</div>')
 
-    render_section("Qualified", qualified_rows, "No qualified stocks in this scan.", setup, stale_tickers)
+    render_section("Primed", primed_rows, "No primed stocks in this scan.", setup, stale_tickers)
     render_section(
         "Developing", developing_rows, "No developing stocks in this scan.", setup, stale_tickers, spaced=True
     )
@@ -834,7 +834,7 @@ def _row_parts(result: dict, setup: Setup, reason_override: tuple[str, bool] | N
     setup's own reason_for() rather than hardcoding any one setup's statuses/wording here -
     this is what lets a second registered setup show up with zero changes to this function.
     `reason_override` is only for a pinned ticker that has no evaluation row at all."""
-    group = result.get("ui_group", GROUP_UNKNOWN)
+    group = normalize_group(result.get("ui_group", GROUP_UNKNOWN))
     name = result.get("name")
 
     reason_text, is_invalid = reason_override or setup.reason_for(result)
@@ -886,10 +886,10 @@ def row_html_for(result: dict, setup: Setup, is_stale: bool) -> str:
 
 
 def render_row(result: dict, setup: Setup, stale_tickers: set[str]) -> None:
-    group = result.get("ui_group", GROUP_UNKNOWN)
+    group = normalize_group(result.get("ui_group", GROUP_UNKNOWN))
     row_html = row_html_for(result, setup, result["ticker"] in stale_tickers)
 
-    # Pin control only on Qualified/Developing rows, and only when a write token is
+    # Pin control only on Primed/Developing rows, and only when a write token is
     # configured and pins loaded. A pinned name that later falls to Monitored is unpinned
     # from its wall tile, not from its row.
     pins_doc = st.session_state.get(PINS_KEY)
@@ -924,10 +924,10 @@ def render_tile(pin: dict, setup: Setup, results_by_ticker: dict[str, dict]) -> 
         current_group = None
     else:
         parts = _row_parts(result, setup)
-        current_group = result.get("ui_group", GROUP_UNKNOWN)
+        current_group = normalize_group(result.get("ui_group", GROUP_UNKNOWN))
 
     change_html = "&nbsp;"
-    pinned_group = pin.get("pinned_group")
+    pinned_group = normalize_group(pin.get("pinned_group"))
     if current_group is not None and pinned_group and pinned_group != current_group:
         change_html = f"Pinned as {GROUP_DOT.get(pinned_group, DOT_NEUTRAL)} {GROUP_NAME.get(pinned_group, pinned_group)}"
 
@@ -936,7 +936,7 @@ def render_tile(pin: dict, setup: Setup, results_by_ticker: dict[str, dict]) -> 
     # text bottom-left. A setup's badges, if any, share that bottom row on the right - it is a
     # reserved-height row anyway - so the top row is only tag + status and the ticker/name line
     # below gets the tile's full width.
-    status_label = GROUP_NAME.get(result.get("ui_group", GROUP_UNKNOWN), "Unknown")
+    status_label = GROUP_NAME.get(normalize_group(result.get("ui_group", GROUP_UNKNOWN)), "Unknown")
     top_html = (
         '<div class="sd-tile-top">'
         f'<span class="sd-tile-tag" style="color: rgba(250, 250, 250, 0.6) !important;">{setup.label}</span>'

@@ -12,10 +12,10 @@ from src.setups import momentum_continuation
 from src.setups.momentum_continuation.rules_engine import (
     STATUS_DEVELOPING,
     STATUS_MONITORED,
-    STATUS_QUALIFIED,
+    STATUS_PRIMED,
 )
 from src.setups.momentum_continuation.status_mapping import STATUS_TO_GROUP, row_text
-from src.status_groups import GROUP_DEVELOPING, GROUP_OTHER, GROUP_QUALIFIED
+from src.status_groups import GROUP_DEVELOPING, GROUP_OTHER, GROUP_PRIMED
 
 OLD_COPY = ("to confirm", "Daily", "Weekly", "FLATTENING", "MACD TURNING", "/4")
 
@@ -36,17 +36,17 @@ def _line(row: dict) -> str:
     return re.sub(r"<[^>]+>", "", row_text(row))
 
 
-QUALIFIED_4 = _row("QUALIFIED", "PASS", "CONFIRMED", "TURNED", False, True, True, 4)
-QUALIFIED_5 = _row("QUALIFIED", "PASS", "CONFIRMED", "TURNED", True, True, True, 5)
+PRIMED_4 = _row("PRIMED", "PASS", "CONFIRMED", "TURNED", False, True, True, 4)
+PRIMED_5 = _row("PRIMED", "PASS", "CONFIRMED", "TURNED", True, True, True, 5)
 DEVELOPING = _row("DEVELOPING", "PASS", "CONFIRMED", "TURNING", False, True, True, 3)
 
 
-def test_fixture_1_qualified_score_4():
-    assert _line(QUALIFIED_4) == "Trend ✓ Pullback ✓ Strength ✓ (Stoch +2, RSI +1, Mo ↗ +1) | Score 4/5"
+def test_fixture_1_primed_score_4():
+    assert _line(PRIMED_4) == "Trend ✓ Pullback ✓ Strength ✓ (Stoch +2, RSI +1, Mo ↗ +1) | Score 4/5"
 
 
-def test_fixture_2_qualified_score_5():
-    assert _line(QUALIFIED_5) == "Trend ✓ Pullback ✓ Strength ✓ (Stoch +2, RSI +1, Mo ↗ +1, StrongTurn +1) | Score 5/5"
+def test_fixture_2_primed_score_5():
+    assert _line(PRIMED_5) == "Trend ✓ Pullback ✓ Strength ✓ (Stoch +2, RSI +1, Mo ↗ +1, StrongTurn +1) | Score 5/5"
 
 
 def test_fixture_3_developing():
@@ -87,7 +87,7 @@ def test_fixture_9_missing_values():
     assert momentum_continuation.reason_for(_row("MONITORED", "PASS", None))[1] is False
 
 
-@pytest.mark.parametrize("row", [QUALIFIED_4, QUALIFIED_5, DEVELOPING, _row("MONITORED", "PASS", "CONFIRMED", "NONE")])
+@pytest.mark.parametrize("row", [PRIMED_4, PRIMED_5, DEVELOPING, _row("MONITORED", "PASS", "CONFIRMED", "NONE")])
 def test_fixture_10_old_copy_and_badges_are_gone(row):
     # Retired values on the stored row must not bring any of the old copy or badges back.
     stored = {**row, "macd_turning": True, "stoch_flattening": True, "armed": True, "l2_age": 2, "l3_score": 4}
@@ -102,7 +102,7 @@ def test_fixture_10_old_copy_and_badges_are_gone(row):
 @pytest.mark.parametrize(
     "row, spans",
     [
-        (QUALIFIED_4, ["pass", "pass", "pass"]),
+        (PRIMED_4, ["pass", "pass", "pass"]),
         (DEVELOPING, ["pass", "pass", "turning"]),
         (_row("MONITORED", "FAIL", "NO_PULLBACK"), ["fail", "fail", "none"]),
     ],
@@ -113,18 +113,18 @@ def test_each_glyph_carries_its_colour_class(row, spans):
 
 def test_score_parts_follow_the_logged_fields_not_the_status():
     # If the status rules are relaxed, a part that didn't earn its point is left out.
-    row = _row("QUALIFIED", "PASS", "CONFIRMED", "TURNED", False, False, True, 3)
+    row = _row("PRIMED", "PASS", "CONFIRMED", "TURNED", False, False, True, 3)
     assert _line(row) == "Trend ✓ Pullback ✓ Strength ✓ (Stoch +2, Mo ↗ +1) | Score 3/5"
 
 
-@pytest.mark.parametrize("status", [STATUS_QUALIFIED, STATUS_DEVELOPING, STATUS_MONITORED])
+@pytest.mark.parametrize("status", [STATUS_PRIMED, STATUS_DEVELOPING, STATUS_MONITORED])
 def test_strength_is_not_evaluated_when_l3_was_not_computed(status):
     line = _line(_row(status, "PASS", "CONFIRMED"))
     assert line.startswith("Trend ✓ Pullback ✓ Strength –")
 
 
 def test_a_scored_row_with_nothing_else_stored_does_not_error():
-    assert _line(_row("QUALIFIED", "PASS", "CONFIRMED")) == "Trend ✓ Pullback ✓ Strength – | Score –/5"
+    assert _line(_row("PRIMED", "PASS", "CONFIRMED")) == "Trend ✓ Pullback ✓ Strength – | Score –/5"
 
 
 @pytest.mark.parametrize(
@@ -147,7 +147,7 @@ def test_a_row_stored_by_an_earlier_build_does_not_read_the_retired_daily_signal
 
 def test_status_to_group_covers_every_status():
     assert STATUS_TO_GROUP == {
-        STATUS_QUALIFIED: GROUP_QUALIFIED,
+        STATUS_PRIMED: GROUP_PRIMED,
         STATUS_DEVELOPING: GROUP_DEVELOPING,
         STATUS_MONITORED: GROUP_OTHER,
     }

@@ -77,9 +77,10 @@ def test_weekly_gate_boundary_is_strictly_below_50(wk_d, expected):
     assert result.diagnostics["sb_weekly_gate"] is (expected == L1_PASS)
 
 
-# R1 rule 4: daily K below 50. Since R2 the direction matters too (rule 5), so every case here has a
-# turn in its setup - k_prev2 is chosen to make a falling or flat K a deceleration - and only the daily
-# gate decides. R1's "K between 30 and 50, falling" (no turn) is superseded: see the fixture below.
+# R1 rule 4: daily K below 50. The direction matters too (rule 5; since L1L2 R4, 2026-12-20, any strict rise in K
+# turns it), so every passing case here has K rising and only the daily gate decides. The old "falling but slowing"
+# cases passed on the deceleration path, which R4 removed: they are now rises at the same K, and the decel setups
+# live in test_short_bursts_turn.py (G3-decel) as fails on the turn.
 @pytest.mark.parametrize(
     "name, k, k_prev, k_prev2, expected",
     [
@@ -87,13 +88,13 @@ def test_weekly_gate_boundary_is_strictly_below_50(wk_d, expected):
         ("K >= 50 (above), falling", 55.0, 65.0, 90.0, L1_FAIL),
         ("K == 50 exactly, rising", 50.0, 45.0, 44.0, L1_FAIL),
         ("K == 50 exactly, falling", 50.0, 55.0, 70.0, L1_FAIL),
-        ("K 49.99, falling but slowing", 49.99, 55.0, 70.0, L1_PASS),
+        ("K 49.99, falling but slowing (no turn since R4)", 49.99, 55.0, 70.0, L1_FAIL),
         ("K 49.99, rising", 49.99, 45.0, 44.0, L1_PASS),
-        ("K between 30 and 50, falling but slowing", 40.0, 45.0, 57.0, L1_PASS),
+        ("K between 30 and 50, falling but slowing (no turn since R4)", 40.0, 45.0, 57.0, L1_FAIL),
         ("K between 30 and 50, rising", 40.0, 35.0, 34.0, L1_PASS),
-        ("K between 30 and 50, unchanged after a fall", 40.0, 40.0, 45.0, L1_PASS),
-        ("K just above 30, falling but slowing", 30.01, 35.0, 46.0, L1_PASS),
-        ("K <= 30, falling but slowing", 25.0, 28.0, 36.0, L1_PASS),
+        ("K between 30 and 50, unchanged (no turn since R4)", 40.0, 40.0, 45.0, L1_FAIL),
+        ("K just above 30, rising", 30.01, 29.0, 46.0, L1_PASS),
+        ("K <= 30, rising", 25.0, 24.0, 36.0, L1_PASS),
         ("K missing", float("nan"), 30.0, 29.0, L1_FAIL),
     ],
 )
@@ -428,7 +429,7 @@ def test_serialize_keeps_the_l1_row_fields():
     assert row["l1_state"] == L1_PASS and row["capitulation"] is True and row["flags"] == ["CAPITULATION"]
     assert row["roc_warning"] is True  # V1's name, an alias of capitulation
     assert row["evaluated_session"] == "2026-11-27"
-    assert row["status"] in ("QUALIFIED", "DEVELOPING", "MONITORED")  # no longer null
+    assert row["status"] in ("PRIMED", "DEVELOPING", "MONITORED")  # no longer null
 
 
 # --- the ROC warnings file and the summary line ------------------------------------------------
@@ -449,14 +450,14 @@ def test_roc_file_gets_one_row_per_warning_with_the_final_status_filled(tmp_path
     # final_status was blank until combine existed; now it is the row's status for that session.
     roc_warnings.update_roc_warnings(
         {
-            "AAA": batch_row(roc=-21.5, status="QUALIFIED"), "BBB": batch_row(warning=False, roc=-3.0),
+            "AAA": batch_row(roc=-21.5, status="PRIMED"), "BBB": batch_row(warning=False, roc=-3.0),
             "CCC": batch_row(state=L1_FAIL),
         },
         str(tmp_path),
     )
     rows = read_csv(tmp_path / roc_warnings.ROC_WARNINGS_FILENAME)
     assert rows == [
-        {"ticker": "AAA", "date": "2026-11-27", "roc_pct": "-21.5000", "l1_result": "PASS", "final_status": "QUALIFIED",
+        {"ticker": "AAA", "date": "2026-11-27", "roc_pct": "-21.5000", "l1_result": "PASS", "final_status": "PRIMED",
          "capitulation": "true", "stretch_tier": "A"},
         {"ticker": "CCC", "date": "2026-11-27", "roc_pct": "-20.0000", "l1_result": "FAIL", "final_status": "MONITORED",
          "capitulation": "true", "stretch_tier": "A"},
@@ -485,8 +486,8 @@ def test_roc_file_final_status_follows_the_latest_evaluation_of_that_session(tmp
     path = tmp_path / roc_warnings.ROC_WARNINGS_FILENAME
     roc_warnings.update_roc_warnings({"AAA": batch_row(status="DEVELOPING")}, str(tmp_path))
     assert read_csv(path)[0]["final_status"] == "DEVELOPING"
-    roc_warnings.update_roc_warnings({"AAA": batch_row(roc=-25.0, status="QUALIFIED")}, str(tmp_path))
-    assert read_csv(path)[0]["final_status"] == "QUALIFIED" and read_csv(path)[0]["roc_pct"] == "-25.0000"
+    roc_warnings.update_roc_warnings({"AAA": batch_row(roc=-25.0, status="PRIMED")}, str(tmp_path))
+    assert read_csv(path)[0]["final_status"] == "PRIMED" and read_csv(path)[0]["roc_pct"] == "-25.0000"
 
 
 def test_unchanged_batch_does_not_rewrite_the_file(tmp_path):
@@ -508,14 +509,14 @@ def test_summary_line_counts_each_status_and_not_evaluable(tmp_path, capsys):
     rows = {
         "AAA": batch_row(state=L1_NOT_EVALUABLE, warning=False),
         "BBB": batch_row(state=L1_NOT_EVALUABLE, warning=False),
-        "CCC": batch_row(status="QUALIFIED"),
+        "CCC": batch_row(status="PRIMED"),
         "DDD": batch_row(status="DEVELOPING", warning=False),
         "EEE": batch_row(status="DEVELOPING", warning=False),
     }
     side_outputs.after_batch(rows, str(tmp_path))
     out = capsys.readouterr().out
     assert out.count("[short_bursts]") == 1  # one line per batch
-    assert "5 ticker(s) in this batch: 1 Qualified, 2 Developing, 2 Monitored, 2 NOT_EVALUABLE;" in out
+    assert "5 ticker(s) in this batch: 1 Primed, 2 Developing, 2 Monitored, 2 NOT_EVALUABLE;" in out
 
 
 def test_empty_batch_prints_and_writes_nothing(tmp_path, capsys):

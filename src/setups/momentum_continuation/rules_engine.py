@@ -7,8 +7,8 @@ here that would need a minimal-window guarantee).
 
 The chain: L1 (trend gate), L2 ("confirmed pullback", evaluated for every ticker with
 enough history, independent of L1) and L3 (turn strength, only where L1 passes) feed one
-status step. Qualified and Developing both need L1 pass, L2 CONFIRMED, the weekly RSI
-regime and the monthly confirmation; a TURNED weekly anchor makes it Qualified, a TURNING
+status step. Primed and Developing both need L1 pass, L2 CONFIRMED, the weekly RSI
+regime and the monthly confirmation; a TURNED weekly anchor makes it Primed, a TURNING
 one Developing. Everything else is Monitored.
 
 History: Round 1 (2026-11-18) added L1-R1/R2; Round 2 moved L1-R1 to the monthly D line
@@ -45,7 +45,7 @@ from src.setups.momentum_continuation.gates import (
     MACD_STEADY_WEEKS,
 )
 
-STATUS_QUALIFIED = "QUALIFIED"
+STATUS_PRIMED = "PRIMED"
 STATUS_DEVELOPING = "DEVELOPING"
 STATUS_MONITORED = "MONITORED"
 
@@ -384,13 +384,13 @@ def _l3_eval(df: pd.DataFrame, evaluable: bool) -> dict:
 
 
 def _status(l1_state: str, l3_eval: bool, l2_state: str, tier, rsi_regime, mo_ok) -> str:
-    """L3-R5: Qualified and Developing each need L1 pass, a CONFIRMED L2, the anchor and
+    """L3-R5: Primed and Developing each need L1 pass, a CONFIRMED L2, the anchor and
     BOTH confirmations; the tier picks which. Everything else is Monitored."""
     if l1_state != L1_PASS or not l3_eval or l2_state != L2_CONFIRMED:
         return STATUS_MONITORED
     if rsi_regime and mo_ok:
         if tier == L3_TURNED:
-            return STATUS_QUALIFIED
+            return STATUS_PRIMED
         if tier == L3_TURNING:
             return STATUS_DEVELOPING
     return STATUS_MONITORED

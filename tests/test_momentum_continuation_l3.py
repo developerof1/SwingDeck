@@ -232,8 +232,8 @@ class TestStatus:
     @pytest.mark.parametrize(
         "changes, status, score",
         [
-            ({}, "QUALIFIED", 4),
-            (STRONG, "QUALIFIED", 5),
+            ({}, "PRIMED", 4),
+            (STRONG, "PRIMED", 5),
             (NO_MONTHLY, "MONITORED", 3),
             (NO_REGIME, "MONITORED", 3),
             (TURNING, "DEVELOPING", 3),
@@ -249,8 +249,8 @@ class TestStatus:
     @pytest.mark.parametrize(
         "tier, regime, monthly, strong, status, score",
         [
-            ("TURNED", True, True, False, "QUALIFIED", 4),
-            ("TURNED", True, True, True, "QUALIFIED", 5),
+            ("TURNED", True, True, False, "PRIMED", 4),
+            ("TURNED", True, True, True, "PRIMED", 5),
             ("TURNED", True, False, False, "MONITORED", 3),
             ("TURNED", False, True, False, "MONITORED", 3),
             ("TURNING", True, True, False, "DEVELOPING", 3),
@@ -299,7 +299,7 @@ class TestStatus:
         crossed = evaluate_stock("T", make_df())
         falling = evaluate_stock("T", make_df(d_K=10.0, d_D=40.0, d_K_prev=20.0, d_D_prev=45.0))
         assert crossed.diagnostics["d_cross_up"] is True and falling.diagnostics["d_cross_up"] is False
-        assert crossed.status == falling.status == "QUALIFIED"
+        assert crossed.status == falling.status == "PRIMED"
         assert crossed.diagnostics["l3_score"] == falling.diagnostics["l3_score"]
 
 

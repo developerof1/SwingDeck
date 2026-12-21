@@ -42,7 +42,7 @@ def _fake_row(ticker: str) -> dict:
     nested under evaluation["by_setup"][SETUP_ID]."""
     return {
         "status": "CANDIDATE",
-        "ui_group": "qualified",
+        "ui_group": "primed",
         "evaluated_session": "2026-11-06",
         "data_valid": True,
         "recovery_observed": False,
@@ -461,7 +461,7 @@ def _previous_build_row(ticker: str) -> dict:
     """A stored row as the previous build wrote it, retired fields filled in."""
     return {
         "ticker": ticker, "name": f"{ticker} Inc", "sector": None, "thesis": None,
-        "status": "QUALIFIED", "ui_group": "qualified", "evaluated_session": "2026-11-20",
+        "status": "PRIMED", "ui_group": "primed", "evaluated_session": "2026-11-20",
         "l1_state": "PASS", "l2_state": "ARMED", "l2_age": 2, "armed": True, "l3_score": 4,
         "l3_detail": {"stoch_pts": 2, "rsi_pts": 2}, "l3_score_now": 4, "flags": [],
         "stoch_flattening": False, "macd_turning": False,
@@ -495,7 +495,7 @@ def test_nightly_job_runs_end_to_end_with_the_real_engine(tmp_path, monkeypatch)
 
     for ticker in FIXTURE_SESSIONS:
         row, log = rows[ticker], rows[ticker]["diagnostics"]
-        assert row["status"] in {"QUALIFIED", "DEVELOPING", "MONITORED"}
+        assert row["status"] in {"PRIMED", "DEVELOPING", "MONITORED"}
         assert set(L2_LOG_COLUMNS) | set(L3_LOG_COLUMNS) <= set(log)
         # Tuning fixture 12(b): the new columns are written (rule_version was not built).
         assert {"l1_cross13", "l1_r5_cut", "l3_exit_level", "wk_macd_pct"} <= set(log)

@@ -16,13 +16,13 @@ def test_add_pin_records_setup_ticker_time_and_group():
 
 def test_add_pin_is_idempotent_and_keeps_the_original_pin_time_and_group():
     doc = pins.add_pin(pins.empty_doc(), MC, "CPB", "developing", NOW)
-    again = pins.add_pin(doc, MC, "CPB", "qualified", "2026-11-24T09:00Z")
+    again = pins.add_pin(doc, MC, "CPB", "primed", "2026-11-24T09:00Z")
     assert again == doc
 
 
 def test_pin_is_keyed_by_setup_and_ticker():
     doc = pins.add_pin(pins.empty_doc(), MC, "CPB", "developing", NOW)
-    doc = pins.add_pin(doc, "other_setup", "CPB", "qualified", NOW)
+    doc = pins.add_pin(doc, "other_setup", "CPB", "primed", NOW)
     assert [p["setup"] for p in doc["pins"]] == [MC, "other_setup"]
     doc = pins.remove_pin(doc, MC, "CPB")
     assert pins.is_pinned(doc, "other_setup", "CPB") and not pins.is_pinned(doc, MC, "CPB")

@@ -22,7 +22,7 @@ from src.setups.momentum_continuation.rules_engine import (
     L1_NOT_EVALUABLE,
     L1_PASS,
     STATUS_MONITORED,
-    STATUS_QUALIFIED,
+    STATUS_PRIMED,
     evaluate_stock,
 )
 from tests.mc_rows import make_df as _df
@@ -99,7 +99,7 @@ class TestMacdTurning:
 
     def test_badge_is_informational_only_never_changes_score_or_status(self):
         # Same turning histogram as above, laid on top of the qualifying baseline -
-        # still Qualified, score still 4, the flag is purely a "go look" signal.
+        # still Primed, score still 4, the flag is purely a "go look" signal.
         df = _df(overrides={0: {
             "weekly_hist_now": -0.05,
             "weekly_hist_t1": -0.1, "weekly_hist_t2": -0.2, "weekly_hist_t3": -0.3,
@@ -107,7 +107,7 @@ class TestMacdTurning:
         result = evaluate_stock("TEST", df)
         assert result.macd_turning is True
         assert result.diagnostics["l3_score"] == 4
-        assert result.status == STATUS_QUALIFIED
+        assert result.status == STATUS_PRIMED
 
     def test_not_computed_when_l1_does_not_pass(self):
         assert evaluate_stock("TEST", _df(l1_ema50=95.0, l1_wclose=90.0)).macd_turning is None

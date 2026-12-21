@@ -1,5 +1,7 @@
 # Momentum Continuation — V2 Logic Improvement Specs (consolidated, v2)
 
+> **Status renamed (2026-12-20, Short Bursts L1L2 R4):** the top status "Qualified" is now **"Primed"** everywhere below (status value `PRIMED`, group `primed`, section header, count pill). A label change only: no condition, score or ordering moved. See `Short_Bursts_L1L2_ChangeNote_R4_2026-12-20.md`.
+
 **Status: locked for v1 implementation.** This is the single document to hand to Claude Code — it
 folds together the logic spec, the L1/L2/L3 architecture and rationale, and the dashboard row copy
 spec, which previously lived in three separate files. Those three files
@@ -231,7 +233,7 @@ Never a score or a gate.
 ## 7. Status
 ```
 if L1 != PASS or not l3_eval or l2_state != CONFIRMED:  Monitored
-elif tier == TURNED  and l3_rsi_regime and mo_ok:       Qualified
+elif tier == TURNED  and l3_rsi_regime and mo_ok:       Primed
 elif tier == TURNING and l3_rsi_regime and mo_ok:       Developing
 else:                                                   Monitored
 label = null
@@ -302,7 +304,7 @@ and the L1 rows still apply). The Round 2 L3 note has no real-price replay table
 | ASML historical R1 cuts | 2020-03-20→03-27, 2021-10-08, 2021-12-03→12-17, 2023-09-01→09-08, 2024-07-26 (2020-03 is a known false positive, accepted). |
 | ADM weekly 2026-11-06 and 11-13 | `l1_r1_cut` True, L1 FAIL. 11-13: close 72.90, EMA21 78.14, EMA50 73.61 (73.40 four weeks earlier), mK 74.50, mD 77.60, max K 83.31. |
 | ASO weekly 2026-10-09 | `l1_r2_pass` True (close 53.49, EMA50 50.44, EMA21 49.62 rising), L1 PASS. |
-| ASO daily 2026-10-09 to ~10-14 | Armed (signal 10-02 to 10-07), stoch point carried from the 09-08 to 09-11 turn, RSI point lit → Qualified at ~$53.5–55.8. `l2_knife_guard` False on 10-02 to 10-07. |
+| ASO daily 2026-10-09 to ~10-14 | Armed (signal 10-02 to 10-07), stoch point carried from the 09-08 to 09-11 turn, RSI point lit → Primed at ~$53.5–55.8. `l2_knife_guard` False on 10-02 to 10-07. |
 | ASO weekly turn, week of 2026-09-07 | `rsi_pt_now` 2 on 09-09 (RSI 52.8, prev 39.2), 09-10 (57.5), 09-11 (59.0); stoch point lit 09-08 to 09-11; L1 still FAIL that week → Monitored. |
 | ASO weekly 2026-11-13 | RSI 73.3 rising → `rsi_pt_now` 0 (above 60); row shows RSI ✗. |
 | BJ weekly (latest) | RSI ~69.5 rising → `rsi_pt_now` 0. |
@@ -396,8 +398,8 @@ fed straight into the functions. Re-run 2026-11-30 after the rename.
 
 | # | Check | Result |
 |---|---|---|
-| 1 | Qualified, score 4 | pass |
-| 2 | Qualified, score 5 | pass |
+| 1 | Primed, score 4 | pass |
+| 2 | Primed, score 5 | pass |
 | 3 | Developing | pass |
 | 4 | Monitored, strength fails | pass |
 | 5 | Monitored, no anchor | pass |
@@ -426,7 +428,7 @@ but L1 FAIL, so status Monitored with flags `L1_FAILED` and `DAILY_SIGNAL_IN`.
 - Expect questions; flag any ambiguity back to Satwik rather than guessing, especially around holiday weeks, data gaps and newly listed tickers (< 54 weekly bars = Monitored, NOT_EVALUABLE).
 
 ## 13. Status of deferred items
-- **Row display** (Part C): a Qualified/Developing label or badge on the row, a tooltip, a score breakdown beyond the one
+- **Row display** (Part C): a Primed/Developing label or badge on the row, a tooltip, a score breakdown beyond the one
   line, the daily stoch, the L2 state tags, MACD, `l3_provisional`, new colours or layout changes — left out by the
   Round 2 UI note, **do not add** without asking. If `↗` is not distinct enough from `✓` live, Satwik will change it.
 - **Append-only log table and back-fill job** (§9): not built.
@@ -464,8 +466,8 @@ drafted — earlier project notes used a different numbering. For the record:
 | L3 | Weekly confirmation score | "Weekly momentum-turn score", numbered L2 |
 
 Naming note: "signal" replaced "trigger" because pulling a trigger means taking the shot, and in this design only
-Qualified means take the shot. A daily signal on its own is just the first half of the evidence; the weekly confirmation
-score decides whether it becomes Qualified. "Confirmation" replaced "turn" because the weekly layer may later check more
+Primed means take the shot. A daily signal on its own is just the first half of the evidence; the weekly confirmation
+score decides whether it becomes Primed. "Confirmation" replaced "turn" because the weekly layer may later check more
 than a turn.
 
 ## Diagram
@@ -493,12 +495,12 @@ than a turn.
               v           v                         v
         +-------------------------------------------------------+
         | COMBINE -> STATUS                                     |
-        | Qualified = L1 pass AND armed AND L3 score >= 4       |
+        | Primed = L1 pass AND armed AND L3 score >= 4       |
         | Monitored (zero-signal) = L1 pass AND not armed       |
         |   AND L3 score == 0 - added 2026-11-16                |
         +-------------------------------------------------------+
                |                    |                   |
-          Qualified            Developing           Monitored
+          Primed            Developing           Monitored
         (shows score 4/4)     (L1 pass; daily       (L1 failed/not
                                signal or weekly      evaluable, OR
                                confirmation due)     L1 pass w/ zero
@@ -518,7 +520,7 @@ than a turn.
 
 | L1 | Armed (L2 signal age <= 5) | L3 score | Status | Label / flags |
 |---|---|---|---|---|
-| pass | yes | >= 4 | Qualified | shows score 4/4 |
+| pass | yes | >= 4 | Primed | shows score 4/4 |
 | pass | yes | < 4 | Developing | "Daily signal in, awaiting weekly confirmation" |
 | pass | no | > 0 | Developing | "Awaiting daily signal" |
 | pass | no | == 0 | **Monitored** (added 2026-11-16) | Trend ✓ ; Daily ✗ ; Weekly all ✗ - zero signal on both remaining layers |
@@ -529,14 +531,14 @@ than a turn.
 Informational badges (never change status): `L3_PROVISIONAL` (logged, no longer shown — Part C),
 `STOCH_FLATTENING` (still shown, Part C), `MACD_HIST_STEADY_DECLINE` (added 2026-11-17, shown as
 "MACD TURNING", Part C), `L1_FAILED`, `DAILY_SIGNAL_IN`, `NOT_EVALUABLE`, and the L1
-4-week EMA50 % change (logged, no longer shown — Part C). The score `n/4` shows only on Qualified
+4-week EMA50 % change (logged, no longer shown — Part C). The score `n/4` shows only on Primed
 rows (Part C) — not on every L1-pass row as originally drafted.
 
 ## Decisions (closed) and why
 1. **L1 is a hard gate.** A falling weekly EMA50 means "another setup", not Momentum Continuation. A daily signal with L1 failing goes to Monitored, with the `L1_FAILED` and `DAILY_SIGNAL_IN` flags visible.
-2. **L3 gates Qualified, not just tags it.** L1 + L2 alone were about a coin flip (91 clusters across 8 names, 51% positive at 20 sessions), so a large Qualified list of weak names was expected. Qualified should stay small and trustworthy; names failing only on L3 stay visible in Developing.
+2. **L3 gates Primed, not just tags it.** L1 + L2 alone were about a coin flip (91 clusters across 8 names, 51% positive at 20 sessions), so a large Primed list of weak names was expected. Primed should stay small and trustworthy; names failing only on L3 stay visible in Developing.
 3. **Weekly confirmation may arrive up to 5 sessions after the daily signal.** The weekly confirmation typically lags the daily signal by about 6 sessions, and same-day confirmation qualified only 2 to 4 of 91 clusters. Window tested at 3/5/7/10: 5 kept the best return per cluster; lags of 6 to 10 sessions added weak names.
-4. **L3 uses direction of change from a low zone, not levels.** RSI > 50, MACD crosses and similar are too late. Stoch floor 20 (vs 30) was the only variant that beat no-L3 filtering. Weights stoch 2, RSI 2 (MACD dropped from the score entirely 2026-11-17 — under the old 2/2/1 weights it only ever separated a cosmetic 4/5 from 5/5, never changed Qualified/Developing status; kept only as the informational `MACD_HIST_STEADY_DECLINE` badge, Part A §8).
+4. **L3 uses direction of change from a low zone, not levels.** RSI > 50, MACD crosses and similar are too late. Stoch floor 20 (vs 30) was the only variant that beat no-L3 filtering. Weights stoch 2, RSI 2 (MACD dropped from the score entirely 2026-11-17 — under the old 2/2/1 weights it only ever separated a cosmetic 4/5 from 5/5, never changed Primed/Developing status; kept only as the informational `MACD_HIST_STEADY_DECLINE` badge, Part A §8).
 5. **L3 uses the in-progress weekly bar** (Monday open through today's close) so a confirmation can show before Friday. Repaint is real (6 of 13 five-point AVGO days were gone by Friday), hence the `L3_PROVISIONAL` flag (now logged only, not shown — Part C's call was that this is obvious enough mid-week not to need a badge).
 6. **L1 stays strict** (no flat-tolerance band). Known edge (pre-EMA50 switch, SMA50-based): AVGO flipped OFF on a -0.7% change in Nov 2026 — the kind of slow-to-reverse edge the EMA50 switch (Part A §3) is meant to fix; worth re-checking this specific case once EMA50 has live data to compare against.
 7. **Stoch flattening is a badge, not a score point.** Across 8 names a flat %K after a fall (K <= 30, |change| <= 5) did no better than still-falling (38% positive at 20 sessions vs 51%); only an actual rise stood out (60%). Logged for live review, and still surfaced on the dashboard (Part C).
@@ -549,7 +551,7 @@ stoch floor 20; qualify at score >= 4; weights 2/2 (MACD unweighted, information
 - HTF Regime box: the weighted inputs, the /5.5 score, the Confirmed/Ambiguous/Broken tiers and the weekly-stoch persistence rule.
 - Daily Trigger box: input 1 (structural trend: Close >= SMA200, SMA50 > SMA200, SMA50 rising 20 sessions). L1 replaces it. Inputs 2 and 3 (ATR proximity, stoch cross) and the 3-session grace window stay, now called the L2 daily signal.
 - Combine box: the regime-tier columns and the High conviction / Speculative tags. Replaced by the table above.
-- Unchanged: the three top-level statuses (Qualified, Developing, Monitored).
+- Unchanged: the three top-level statuses (Primed, Developing, Monitored).
 
 ## Evidence basis and caveats
 8 hand-picked names (AVGO, ANET, BJ, CRDO, DRI, COST, ASO, QQQ), about 3 to 4 years of daily data, no clean holdout. CRDO supplies most
@@ -570,7 +572,7 @@ are unchanged. Names on screen: **Trend** = L1, **Pullback** = L2, **Strength** 
 status.
 
 ## Row format
-The three checks in this order, then, on Qualified and Developing rows only, the score parts and the score:
+The three checks in this order, then, on Primed and Developing rows only, the score parts and the score:
 ```
 Trend ✓ Pullback ✓ Strength ✓ (Stoch +2, RSI +1, Mo ↗ +1) | Score 4/5
 Trend ✓ Pullback ✓ Strength ✓ (Stoch +2, RSI +1, Mo ↗ +1, StrongTurn +1) | Score 5/5
@@ -591,7 +593,7 @@ Trend (not enough history yet) Pullback (not enough history yet) Strength –
 |---|---|---|
 | Trend | `l1_state` | PASS ✓, FAIL ✕, NOT_EVALUABLE `Trend (not enough history yet)` |
 | Pullback | `diagnostics.l2_state` | CONFIRMED ✓; CANCELLED, PULLBACK_NO_SUPPORT, NO_PULLBACK ✕; NOT_EVALUABLE `Pullback (not enough history yet)`. Shown whatever Trend says |
-| Strength | `status`, `diagnostics.l3_tier` | – unless Trend ✓ and Pullback ✓; then Qualified ✓, Developing ↗, otherwise ✕ (so ✕ means trend and pullback are fine but the turn is not strong enough) |
+| Strength | `status`, `diagnostics.l3_tier` | – unless Trend ✓ and Pullback ✓; then Primed ✓, Developing ↗, otherwise ✕ (so ✕ means trend and pullback are fine but the turn is not strong enough) |
 
 **Strength with no L3 values** (`l3_tier` null) shows – (agreed 2026-11-30). With the current config this cannot happen
 on an evaluated row, because L1 PASS already needs the 54 weeks L3 needs; it would if `L3_MIN_WEEKS` were raised above

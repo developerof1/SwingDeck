@@ -15,7 +15,7 @@ import pytest
 from src.data_engine import macd_hist, resample_ohlcv
 from src.setups import short_bursts
 from src.setups.short_bursts import gates
-from src.setups.short_bursts.combine import STATUS_DEVELOPING, STATUS_QUALIFIED, evaluate_short_bursts
+from src.setups.short_bursts.combine import STATUS_DEVELOPING, STATUS_PRIMED, evaluate_short_bursts
 from src.setups.short_bursts.gates import add_short_bursts_indicators
 from src.setups.short_bursts.l2 import (
     BUCKET_NOT_EVALUABLE as NE,
@@ -311,17 +311,17 @@ def test_i1_path_b_with_only_the_macd_bucket_is_developing():
     d = result.diagnostics
     assert (result.l1.l1_state, d["l1_path"], d["stretch_tier"]) == (L1_PASS, "B", "B")
     assert (result.l2.result, result.l2.pass_reasons, d["macd_hist_pass"]) == (L2_PASS, ["macd_hist"], True)
-    assert result.status == STATUS_DEVELOPING  # the note's table title says Qualified; its expected result says Developing
+    assert result.status == STATUS_DEVELOPING  # the note's table title says Primed; its expected result says Developing
     json.dumps(short_bursts.serialize(result), allow_nan=False)
 
 
-def test_i2_path_a_through_the_carry_with_an_existing_bucket_is_qualified():
+def test_i2_path_a_through_the_carry_with_an_existing_bucket_is_primed():
     frame = pd.concat([row_df(sb_below_ema21_pct=4.0, sb_peak_below_ema21_pct=8.0, high=110.0, low=100.0, close=109.0)] * 30)
     frame = frame.reset_index(drop=True)
     result = evaluate_short_bursts("XYZ", frame)
     d = result.diagnostics
     assert (d["l1_path"], d["stretch_carried"], d["stretch_tier"]) == ("A", True, "A")
-    assert (result.l2.result, result.l2.pass_reasons) == (L2_PASS, ["cpr"]) and result.status == STATUS_QUALIFIED
+    assert (result.l2.result, result.l2.pass_reasons) == (L2_PASS, ["cpr"]) and result.status == STATUS_PRIMED
 
 
 def plain(html: str) -> str:
@@ -339,7 +339,7 @@ def plain(html: str) -> str:
 )
 def test_i3_i4_the_row_text_names_the_macd_bucket(reasons, text):
     stored = {
-        "status": STATUS_QUALIFIED, "l1_state": L1_PASS, "l2_result": L2_PASS, "qqq_display": "weak",
+        "status": STATUS_PRIMED, "l1_state": L1_PASS, "l2_result": L2_PASS, "qqq_display": "weak",
         "diagnostics": {"sb_l2_result": L2_PASS, "sb_l2_pass_reasons": reasons, "stretch_tier": "A", "capitulation": False},
     }
     assert plain(row_text(stored)) == text

@@ -20,7 +20,11 @@ from src.nyse_calendar import is_trading_day, last_trading_day_of_week
 # --- Config - every value tunable here, no code change needed elsewhere ---
 
 SB_HISTORY_MONTHS = 15  # the spec's "most recent 12-15 months" of the shared fetch
-SB_STOCH = (7, 3, 3)  # daily and weekly Stochastic (R4, 2026-12-17: K period 14 -> 7): (K period, K smoothing, D smoothing)
+# Stochastic periods (L1L2 R4, 2026-12-20): daily (7,3,3) since 2026-12-17, weekly back to (14,3,3). The smoothing is shared.
+SB_STOCH_DAILY_PERIOD = 7
+SB_STOCH_WEEKLY_PERIOD = 14
+SB_STOCH_K_SMOOTH = 3
+SB_STOCH_D_SMOOTH = 3
 SB_MIN_WEEKS = 30  # fewer completed weekly bars -> NOT_EVALUABLE
 
 # L1 level gates (change note R1, 2026-12-09). These four and the turn below must all hold for PASS.
@@ -29,13 +33,18 @@ SB_ATR_PCT_MIN = 3.0  # rule 2: ATR% (Wilder ATR14 / close, in percent) at or ab
 SB_BELOW_EMA21_MIN_PCT = 6.0  # rule 3: close at least this many percent below EMA21
 SB_DAILY_K_MAX = 50  # rule 4: daily K below this
 
-# L1 rule 5: the stochastic turn on today's completed bars (change note R2, 2026-12-14).
+# L1 rule 5: the stochastic turn on today's completed bars (change note R2, 2026-12-14; simplified in L1L2 R4,
+# 2026-12-20: a turn is any strict rise in K, so the rise / deceleration thresholds are gone).
 SB_L1_TURN_TIMEFRAMES = "both"  # "both": daily AND weekly must turn; "either": one is enough
-SB_L1_TURN_RISE_MIN_PTS = 2.0  # "rise": K up at least this many points on the last bar (inclusive)
-SB_L1_TURN_DECEL_RATIO = 0.5  # "decel": the last change is at least this much smaller than the decline before it
-SB_L1_TURN_DECEL_MIN_PRIOR_PTS = 1.0  # ...which must itself have been a fall of at least this many points
-SB_L1_TURN_DECIMALS = 6  # K changes are rounded to this before comparing, so boundary values are not missed
+SB_L1_TURN_DECIMALS = 6  # K changes are rounded to this before comparing, so a flat K that differs by float noise is not a rise
 assert SB_L1_TURN_TIMEFRAMES in ("both", "either")
+
+# L1 rule 6 (L1L2 R4): the weekly MACD histogram veto - blocks when H[W1] < H[W2] and H[W1] < 0 on completed weeks
+SB_L1_WEEKLY_MACD_VETO = True
+
+# L1L2 R4: EMA confluence - the close within the proximity band of a daily AND a weekly EMA (names as in ema_proximity_emas)
+SB_EMA_CONFLUENCE_DAILY = ("daily_ema50", "daily_ema200")
+SB_EMA_CONFLUENCE_WEEKLY = ("weekly_ema50", "weekly_ema200")
 
 # Capitulation tag (not a veto) and the logged stretch tier (not a gate)
 SB_ROC_SESSIONS = 5
@@ -191,7 +200,7 @@ def add_short_bursts_indicators(df: pd.DataFrame, now: datetime | None = None) -
     sb_wk_bars, sb_wk_last, and sb_wk_end, that week's last trading day), the EMA distances
     (sb_dist_ema*_pct, negative below the EMA), sb_below_ema21_pct (positive below) and
     sb_partial_dropped, and (R3) sb_peak_below_ema21_pct, the weekly EMA50/EMA200 distances
-    (sb_wk_ema*_dist_pct) and the last three weekly MACD histogram bars (sb_macd_h1..h3, newest first). Returns an empty frame when no completed session is left."""
+    (sb_wk_ema*_dist_pct) and the last three weekly MACD histogram bars (sb_macd_h1..h3, newest first; the veto reads h1 and h2). Returns an empty frame when no completed session is left."""
     df = df.copy().sort_values("date").reset_index(drop=True)
     done = completed_sessions(df, now or now_et())
     partial_dropped = len(done) < len(df)
@@ -202,7 +211,7 @@ def add_short_bursts_indicators(df: pd.DataFrame, now: datetime | None = None) -
     start = dates.iloc[-1] - pd.DateOffset(months=SB_HISTORY_MONTHS)
     df = done[dates >= start].reset_index(drop=True)
 
-    df["sb_k"], _d = stochastic(df, *SB_STOCH)
+    df["sb_k"], _d = stochastic(df, SB_STOCH_DAILY_PERIOD, SB_STOCH_K_SMOOTH, SB_STOCH_D_SMOOTH)
     df["sb_k_prev"] = df["sb_k"].shift(1)
     df["sb_k_prev2"] = df["sb_k"].shift(2)
     df["sb_roc_pct"] = 100 * (df["close"] / df["close"].shift(SB_ROC_SESSIONS) - 1)
@@ -214,7 +223,7 @@ def add_short_bursts_indicators(df: pd.DataFrame, now: datetime | None = None) -
         "sb_wk_last": None, "sb_wk_end": None,
     }
     if len(weekly):
-        wk_k, wk_d = stochastic(weekly, *SB_STOCH)
+        wk_k, wk_d = stochastic(weekly, SB_STOCH_WEEKLY_PERIOD, SB_STOCH_K_SMOOTH, SB_STOCH_D_SMOOTH)
         friday = _naive_dates(weekly["date"]).iloc[-1]
         broadcast.update(
             sb_wk_k=wk_k.iloc[-1], sb_wk_d=wk_d.iloc[-1], sb_wk_last=friday.strftime("%Y-%m-%d"),

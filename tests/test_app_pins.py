@@ -1,7 +1,7 @@
 """End-to-end UI tests for the pin feature, driving app.py through Streamlit's AppTest with an
 in-memory user-data store (no token, no network). A copy of app.py runs from a temporary folder
 beside fixed results/, so the tests don't depend on what the last refresh stored (a reset, or a
-night with nothing Qualified, must not break them); watchlists and src/ are the real ones."""
+night with nothing Primed, must not break them); watchlists and src/ are the real ones."""
 
 import json
 import os
@@ -21,7 +21,7 @@ MASTER = "master_watchlist"
 NOW = "2026-11-23T14:05Z"
 RESULTS_DIR = None  # set per test by fixed_results
 # The first rows of each watchlist, by alphabetical ticker; every other row is Monitored.
-LEADING_GROUPS = ["developing"] * 5 + ["qualified"] * 3
+LEADING_GROUPS = ["developing"] * 5 + ["primed"] * 3
 
 
 def _results(watchlist_id=MASTER):
@@ -115,10 +115,10 @@ def test_without_a_token_there_are_no_pin_controls_and_no_wall(monkeypatch):
 # ---- pin / unpin ------------------------------------------------------------------------
 
 
-def test_pin_buttons_only_on_qualified_and_developing_rows(store):
+def test_pin_buttons_only_on_primed_and_developing_rows(store):
     at = run_app()
     keys = pin_keys(at)
-    expected = len(_group_tickers("developing")) + len(_group_tickers("qualified"))
+    expected = len(_group_tickers("developing")) + len(_group_tickers("primed"))
     assert len(keys) == expected  # no wall yet, so every key is a row button
     assert all(k.startswith("sd_pinoff_row_") for k in keys)
     monitored = _group_tickers("other")[0]
@@ -162,7 +162,7 @@ def test_unpin_from_the_tile_removes_the_pin_and_hides_the_empty_wall(store):
 
 
 def test_tiles_run_in_pin_order(store):
-    tickers = (_group_tickers("developing") + _group_tickers("qualified"))[:3]
+    tickers = (_group_tickers("developing") + _group_tickers("primed"))[:3]
     pinned_order = [tickers[2], tickers[0], tickers[1]]
     seed(store, *[(t, "developing") for t in pinned_order])
     at = run_app()
@@ -182,10 +182,10 @@ def test_second_line_blank_when_status_unchanged_and_present_when_changed(store)
     assert "Pinned as" not in unchanged
     assert 'class="sd-tile-change"' in unchanged  # the line's height is reserved either way
 
-    changed_from = "qualified" if current != "qualified" else "developing"
+    changed_from = "primed" if current != "primed" else "developing"
     seed(store, (ticker, changed_from))
     changed = html_text(run_app())
-    label = {"qualified": "Qualified", "developing": "Developing"}[changed_from]
+    label = {"primed": "Primed", "developing": "Developing"}[changed_from]
     assert f"Pinned as" in changed and label in changed
 
 

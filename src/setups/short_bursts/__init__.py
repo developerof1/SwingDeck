@@ -1,5 +1,5 @@
 """Short Bursts, wrapped behind the Setup interface (src/setups/base.py). Long side, ultra-short holds
-(days): L1 the gate (docs/Short_Bursts_L1_Spec.md, change notes R1 and R2), L2 the confirmation -
+(days): L1 the gate (docs/Short_Bursts_L1_Spec.md, change notes R1, R2 and L1L2 R4), L2 the confirmation -
 seller exhaustion (docs/Short_Bursts_L2_ChangeNote_R2_2026-12-14.md) - and combine (status;
 QQQ is an informational label). Every run evaluates tonight's completed bars afresh; nothing is carried between nights.
 
@@ -13,7 +13,7 @@ from src.setups.short_bursts import regime
 from src.setups.short_bursts.combine import ShortBurstsResult, evaluate_short_bursts
 from src.setups.short_bursts.gates import SB_MIN_WEEKS, add_short_bursts_indicators
 from src.setups.short_bursts.side_outputs import after_batch
-from src.setups.short_bursts.status_mapping import STATUS_TO_GROUP, regime_header, row_text, sort_key
+from src.setups.short_bursts.status_mapping import STATUS_TO_GROUP, badges, regime_header, row_text, sort_key
 from src.status_groups import group_for_status
 
 ID = "short_bursts"
@@ -60,6 +60,7 @@ SETUP = Setup(
     evaluate=evaluate,
     serialize=serialize,
     reason_for=reason_for,
+    badge_for=badges,
     after_batch=after_batch,
     header_for=regime_header,
     sort_key_for=sort_key,

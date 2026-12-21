@@ -245,7 +245,7 @@ class TestRsiFloorMargin:
 
 
 class TestStatusWithTheAmendedPieces:
-    @pytest.mark.parametrize("k_now, status", [(20.0, "MONITORED"), (21.0, "QUALIFIED")])
+    @pytest.mark.parametrize("k_now, status", [(20.0, "MONITORED"), (21.0, "PRIMED")])
     def test_fixture_t11(self, k_now, status):
         # Baseline: L1 PASS, L2 CONFIRMED, regime and monthly True. Friday banked 18 -> 23.
         result = evaluate_stock("T", make_df(overrides={1: {"wk_s_week_end": True}}, **_columns(k_now)))

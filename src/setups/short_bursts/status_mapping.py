@@ -1,4 +1,4 @@
-"""Short Bursts' status -> UI mapping and row copy (interim, change note L2 R2 2026-12-14). Maps this
+"""Short Bursts' status -> UI mapping and row copy (change notes L2 R2 2026-12-14 and L1L2 R4 2026-12-20). Maps this
 setup's statuses into the shared status_groups.py buckets, builds the one-line row text, the single
 regime header and the in-section sort order. No other setup reads this file.
 
@@ -6,7 +6,7 @@ Names on screen: Oversold = L1, Exhaustion = L2. A row is one line under the tic
 
     Oversold {glyph} ({stretch}) Exhaustion {glyph} ({buckets}) | QQQ {glyph} ({weak|neutral|n/a})
 
-Built from the stored fields, never hard-coded. Qualified and Developing rows carry the Oversold
+Built from the stored fields, never hard-coded. Primed and Developing rows carry the Oversold
 bracket and the QQQ segment; Monitored rows are the two checks and the Exhaustion bracket only. The tier
 letter and the ratios are logged but never shown on a row; QQQ is informational and never
 moves a row between buckets. Glyph classes are the
@@ -20,15 +20,15 @@ from src.setups.short_bursts.combine import (
     QQQ_WEAK,
     STATUS_DEVELOPING,
     STATUS_MONITORED,
-    STATUS_QUALIFIED,
+    STATUS_PRIMED,
 )
 from src.setups.short_bursts.gates import SB_QQQ_BELOW_EMA21_MIN_PCT
 from src.setups.short_bursts.l2 import BUCKET_CPR, BUCKET_MACD_HIST, BUCKET_RANGE, BUCKET_VOLUME, L2_FAIL, L2_PASS
 from src.setups.short_bursts.rules_engine import L1_FAIL, L1_NOT_EVALUABLE, L1_PASS, TIER_A, TIER_B
-from src.status_groups import GROUP_DEVELOPING, GROUP_OTHER, GROUP_QUALIFIED
+from src.status_groups import GROUP_DEVELOPING, GROUP_OTHER, GROUP_PRIMED
 
 STATUS_TO_GROUP = {
-    STATUS_QUALIFIED: GROUP_QUALIFIED,
+    STATUS_PRIMED: GROUP_PRIMED,
     STATUS_DEVELOPING: GROUP_DEVELOPING,
     STATUS_MONITORED: GROUP_OTHER,
 }
@@ -87,12 +87,28 @@ def row_text(result: dict) -> str:
     """The subtext line for one row. A missing value shows a dash, never an error."""
     diagnostics = result.get("diagnostics") or {}
     l1_state = result.get("l1_state")
-    graded = result.get("status") in (STATUS_QUALIFIED, STATUS_DEVELOPING)
+    graded = result.get("status") in (STATUS_PRIMED, STATUS_DEVELOPING)
 
     checks = f"{_oversold(l1_state, diagnostics, graded)} {_exhaustion(l1_state, diagnostics)}"
     if not graded:
         return checks
     return f"{checks} | {_qqq(result, diagnostics)}"
+
+
+# --- the EMA Confluence badge --------------------------------------------------------------------------
+
+BADGE_EMA_CONFLUENCE = "EMA Confluence"
+BADGE_CLASS = "sd-badge"  # the dashboard's existing row badge (app.py CUSTOM_CSS)
+
+
+def badges(result: dict) -> list[tuple[str, str]]:
+    """The right-aligned row badges: EMA Confluence on a Primed or Developing row whose close sits near a daily
+    and a weekly major EMA (L1L2 R4 rule 3). Never on a Monitored row. A row stored before the field existed has none."""
+    if result.get("status") not in (STATUS_PRIMED, STATUS_DEVELOPING):
+        return []
+    if not (result.get("diagnostics") or {}).get("ema_confluence"):
+        return []
+    return [(BADGE_EMA_CONFLUENCE, BADGE_CLASS)]
 
 
 # --- the regime header: one line for the whole Short Bursts area -------------------------------------

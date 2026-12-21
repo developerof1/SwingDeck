@@ -24,7 +24,7 @@ from src.setups.short_bursts import regime
 from src.setups.short_bursts.combine import (
     STATUS_DEVELOPING,
     STATUS_MONITORED,
-    STATUS_QUALIFIED,
+    STATUS_PRIMED,
     combine,
 )
 from src.setups.short_bursts.gates import add_short_bursts_indicators
@@ -50,13 +50,13 @@ def graded(l2_result, tier, qqq_pct, l1_state=L1_PASS):
 @pytest.mark.parametrize(
     "l1_state, l2_result, tier, pct, status, qqq_display",
     [
-        (L1_PASS, L2_PASS, "A", 3.0, STATUS_QUALIFIED, "weak"),
-        (L1_PASS, L2_PASS, "A", 0.5, STATUS_QUALIFIED, "neutral"),
+        (L1_PASS, L2_PASS, "A", 3.0, STATUS_PRIMED, "weak"),
+        (L1_PASS, L2_PASS, "A", 0.5, STATUS_PRIMED, "neutral"),
         (L1_PASS, L2_PASS, "B", 3.0, STATUS_DEVELOPING, "weak"),
         (L1_PASS, L2_PASS, "B", 0.5, STATUS_DEVELOPING, "neutral"),
         (L1_PASS, L2_FAIL, "A", 3.0, STATUS_MONITORED, "weak"),
         (L1_FAIL, L2_FAIL, "A", 0.5, STATUS_MONITORED, "neutral"),
-        (L1_PASS, L2_PASS, "A", np.nan, STATUS_QUALIFIED, "n/a"),
+        (L1_PASS, L2_PASS, "A", np.nan, STATUS_PRIMED, "n/a"),
     ],
     ids=[str(n) for n in range(27, 34)],
 )
@@ -68,7 +68,7 @@ def test_27_to_33_status_and_qqq_label(l1_state, l2_result, tier, pct, status, q
 
 def test_qqq_never_moves_a_row_between_buckets():
     for pct in (3.0, 0.5, np.nan):
-        assert [graded(L2_PASS, tier, pct).status for tier in ("A", "B")] == [STATUS_QUALIFIED, STATUS_DEVELOPING]
+        assert [graded(L2_PASS, tier, pct).status for tier in ("A", "B")] == [STATUS_PRIMED, STATUS_DEVELOPING]
         assert graded(L2_FAIL, "A", pct).status == STATUS_MONITORED
 
 
@@ -136,7 +136,7 @@ def row(status, l2, qqq=None, l1=L1_PASS, ticker="AAA", reasons=(), tier=None, c
 
 EXAMPLES = {
     "34": (
-        row(STATUS_QUALIFIED, L2_PASS, "weak", reasons=["volume", "cpr"], tier="A", capitulation=True),
+        row(STATUS_PRIMED, L2_PASS, "weak", reasons=["volume", "cpr"], tier="A", capitulation=True),
         "Oversold ✓ (deep, capitulation) Exhaustion ✓ (vol, cpr) | QQQ ✓ (weak)",
     ),
     "35": (
@@ -144,7 +144,7 @@ EXAMPLES = {
         "Oversold ✓ (shallow) Exhaustion ✓ (range) | QQQ ✕ (neutral)",
     ),
     "36": (
-        row(STATUS_QUALIFIED, L2_PASS, "weak", reasons=["volume", "range", "cpr"], tier="A"),
+        row(STATUS_PRIMED, L2_PASS, "weak", reasons=["volume", "range", "cpr"], tier="A"),
         "Oversold ✓ (deep) Exhaustion ✓ (vol, range, cpr) | QQQ ✓ (weak)",
     ),
     "37": (row(STATUS_MONITORED, L2_FAIL, tier="A"), "Oversold ✓ Exhaustion ✕ (none passing)"),
@@ -172,19 +172,19 @@ def test_40_no_old_copy_and_one_line():
 def test_missing_values_do_not_error():
     for stored in ({}, {"status": STATUS_MONITORED}, {"status": STATUS_MONITORED, "diagnostics": None}):
         assert plain_text(short_bursts.reason_for(stored)[0]) == "Oversold – Exhaustion –"
-    assert plain_text(short_bursts.reason_for({"status": STATUS_QUALIFIED, "l1_state": L1_PASS})[0]) == (
+    assert plain_text(short_bursts.reason_for({"status": STATUS_PRIMED, "l1_state": L1_PASS})[0]) == (
         "Oversold ✓ Exhaustion – | QQQ – (n/a)"
     )
 
 
 def test_a_row_stored_before_the_label_existed_is_read_from_its_qqq_flag():
     for weak, expected in ((True, "QQQ ✓ (weak)"), (False, "QQQ ✕ (neutral)"), (None, "QQQ – (n/a)")):
-        stored = row(STATUS_QUALIFIED, L2_PASS, reasons=["cpr"], tier="A")
+        stored = row(STATUS_PRIMED, L2_PASS, reasons=["cpr"], tier="A")
         stored["diagnostics"]["sb_qqq_weak"] = weak
         assert plain_text(short_bursts.reason_for(stored)[0]).endswith(f"| {expected}")
 
 
-def test_the_qqq_segment_is_only_on_qualified_and_developing_rows():
+def test_the_qqq_segment_is_only_on_primed_and_developing_rows():
     for stored in (row(STATUS_MONITORED, L2_FAIL, "weak", tier="A"), row(STATUS_MONITORED, L2_NOT_EVALUABLE, "n/a", l1=L1_NOT_EVALUABLE)):
         assert "QQQ" not in plain_text(short_bursts.reason_for(stored)[0])
 
@@ -211,7 +211,7 @@ def test_header_comes_from_the_newest_session_of_the_data():
 
 def test_sort_order():
     def graded_row(ticker, qqq):
-        return row(STATUS_QUALIFIED, L2_PASS, qqq, ticker=ticker)
+        return row(STATUS_PRIMED, L2_PASS, qqq, ticker=ticker)
 
     rows = [graded_row("CCC", "neutral"), graded_row("DDD", "weak"), graded_row("AAA", "neutral"),
             graded_row("BBB", "weak")]
@@ -292,7 +292,7 @@ def watchlist_tickers() -> list[str]:
 
 
 def stored_row(ticker, status, l2, qqq=None, l1=L1_PASS, **fields) -> dict:
-    group = {STATUS_QUALIFIED: "qualified", STATUS_DEVELOPING: "developing", STATUS_MONITORED: "other"}[status]
+    group = {STATUS_PRIMED: "primed", STATUS_DEVELOPING: "developing", STATUS_MONITORED: "other"}[status]
     made = row(status, l2, qqq, l1=l1, ticker=ticker, **fields)
     return {**made, "name": f"{ticker} Inc", "ui_group": group, "evaluated_session": "2026-11-27", "flags": []}
 
@@ -338,8 +338,8 @@ def test_dashboard_sections_follow_the_sort_order_and_show_the_header_once(tmp_p
         return stored_row(t[i], status, L2_PASS, qqq, reasons=["cpr"], tier="A")
 
     sb_rows = [
-        passing(0, STATUS_QUALIFIED, "neutral"), passing(2, STATUS_QUALIFIED, "weak"),
-        passing(1, STATUS_QUALIFIED, "weak"), passing(6, STATUS_DEVELOPING, "neutral"),
+        passing(0, STATUS_PRIMED, "neutral"), passing(2, STATUS_PRIMED, "weak"),
+        passing(1, STATUS_PRIMED, "weak"), passing(6, STATUS_DEVELOPING, "neutral"),
         passing(5, STATUS_DEVELOPING, "weak"), passing(4, STATUS_DEVELOPING, "neutral"),
         passing(3, STATUS_DEVELOPING, "neutral"),
     ]
@@ -349,14 +349,14 @@ def test_dashboard_sections_follow_the_sort_order_and_show_the_header_once(tmp_p
     assert html.count("QQQ 3.1% below its 21-day average - weak") == 1  # once, inside the open accordion
     # ...after Short Bursts' own header (section titles are markdown, so only the html elements are ordered here).
     assert html.index("Short Bursts") < html.index("QQQ 3.1% below")
-    assert "3 Qualified" in html and "4 Developing" in html and "0 Monitored" in html
+    assert "3 Primed" in html and "4 Developing" in html and "0 Monitored" in html
     # The Short Bursts section comes after Momentum Continuation's.
     assert html.index("Momentum Continuation") < html.index("Short Bursts")
 
 
 def test_regime_line_belongs_to_the_open_accordion(tmp_path, monkeypatch):
     t = watchlist_tickers()
-    sb_rows = [stored_row(t[0], STATUS_QUALIFIED, L2_PASS, "weak", reasons=["cpr"], tier="A")]
+    sb_rows = [stored_row(t[0], STATUS_PRIMED, L2_PASS, "weak", reasons=["cpr"], tier="A")]
     at, _ = run_dashboard(tmp_path, monkeypatch, sb_rows)
     assert "QQQ 3.1% below its 21-day average - weak" in page_html(at)
     at.button(key=f"sd_setup_toggle_{WATCHLIST}_{SB}").click().run()  # collapse Short Bursts
@@ -391,11 +391,11 @@ def test_pins_are_kept_apart_from_mc_and_a_pinned_name_stays_when_it_turns_monit
         "ticker": pinned, "name": f"{pinned} Inc", "status": "DEVELOPING", "ui_group": "developing",
         "evaluated_session": "2026-11-27", "l1_state": "PASS", "diagnostics": {},
     }
-    # Pinned on an earlier night while Qualified (and its MC counterpart pinned too); now Monitored.
+    # Pinned on an earlier night while Primed (and its MC counterpart pinned too); now Monitored.
     sb_rows = [stored_row(pinned, STATUS_MONITORED, L2_FAIL)]
     at, store = run_dashboard(
         tmp_path, monkeypatch, sb_rows, mc_rows=[mc_row],
-        pinned=[(SB, pinned, "qualified"), (MC, pinned, "developing")],
+        pinned=[(SB, pinned, "primed"), (MC, pinned, "developing")],
     )
     keys = {b.key for b in at.button if b.key and b.key.startswith("sd_pin")}
     assert f"sd_pinon_tile_{SB}_{pinned}" in keys and f"sd_pinon_tile_{MC}_{pinned}" in keys  # both stay on the wall
@@ -413,9 +413,9 @@ def test_pins_are_kept_apart_from_mc_and_a_pinned_name_stays_when_it_turns_monit
 
 def test_pinning_a_short_bursts_row_writes_under_its_own_key(tmp_path, monkeypatch):
     t = watchlist_tickers()
-    sb_rows = [stored_row(t[0], STATUS_QUALIFIED, L2_PASS, "weak", reasons=["cpr"], tier="A")]
+    sb_rows = [stored_row(t[0], STATUS_PRIMED, L2_PASS, "weak", reasons=["cpr"], tier="A")]
     at, store = run_dashboard(tmp_path, monkeypatch, sb_rows)
     at.button(key=f"sd_pinoff_row_{SB}_{t[0]}").click().run()
     assert not at.exception, [e.value for e in at.exception]
     assert [(p["setup"], p["ticker"]) for p in store.files[pins.PINS_PATH][0]["pins"]] == [(SB, t[0])]
-    assert store.files[pins.PINS_PATH][0]["pins"][0]["pinned_group"] == "qualified"
+    assert store.files[pins.PINS_PATH][0]["pins"][0]["pinned_group"] == "primed"

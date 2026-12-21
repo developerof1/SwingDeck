@@ -1,6 +1,8 @@
-"""Short Bursts L1 rule 5, the stochastic turn (change note R2, 2026-12-14). Fixture numbers are the
-note's: T1-T19 the turn logic, G1-G13 the gate. K values are fed directly where the note allows; the
-week-completion, no-look-ahead and not-evaluable fixtures run real prices through the gates."""
+"""Short Bursts L1 rule 5, the stochastic turn (change note R2, 2026-12-14; simplified by L1L2 R4, 2026-12-20 to
+"any strict rise in K"). The T1-T9 table is R4's (docs/Short_Bursts_L1L2_ChangeNote_R4_2026-12-20.md), T17-T19 and
+G1-G13 are R2's with R4's turn definition applied: the old rise-2.0 and deceleration cases are gone or rewritten.
+K values are fed directly where the note allows; the week-completion, no-look-ahead and not-evaluable fixtures run
+real prices through the gates."""
 
 import csv
 
@@ -10,7 +12,12 @@ import pytest
 
 from src.data_engine import resample_ohlcv, stochastic
 from src.setups.short_bursts import roc_warnings, rules_engine
-from src.setups.short_bursts.gates import SB_STOCH, add_short_bursts_indicators
+from src.setups.short_bursts.gates import (
+    SB_STOCH_D_SMOOTH,
+    SB_STOCH_K_SMOOTH,
+    SB_STOCH_WEEKLY_PERIOD,
+    add_short_bursts_indicators,
+)
 from src.setups.short_bursts.rules_engine import (
     L1_FAIL,
     L1_NOT_EVALUABLE,
@@ -27,7 +34,7 @@ FLAT = (20.0, 20.0, 20.0)  # a timeframe that does not turn, newest first
 # Gate setups, on top of row_df (which turns in both timeframes).
 NO_DAILY = {"sb_k_prev2": 46.0, "sb_k_prev": 43.0, "sb_k": 40.0}
 NO_WEEKLY = {"sb_wk_k3": 30.0, "sb_wk_k2": 26.0, "sb_wk_k": 22.0}
-DAILY_DECEL = {"sb_k_prev2": 50.0, "sb_k_prev": 42.0, "sb_k": 40.0}
+DAILY_DECEL = {"sb_k_prev2": 50.0, "sb_k_prev": 42.0, "sb_k": 40.0}  # K still falling: no longer a turn (R4)
 
 
 def daily_type(k2, k1, k0):
@@ -41,22 +48,15 @@ def weekly_type(w3, w2, w1):
 @pytest.mark.parametrize(
     "ks, expected",
     [
-        ((30.00, 30.00, 31.99), "none"),   # T1
-        ((30.00, 30.00, 32.00), "rise"),   # T2
-        ((30.00, 28.00, 31.00), "rise"),   # T3
-        ((30.00, 33.00, 36.00), "rise"),   # T4
-        ((40.00, 34.00, 31.00), "decel"),  # T5
-        ((40.00, 34.00, 30.99), "none"),   # T6
-        ((40.00, 38.00, 32.00), "none"),   # T7
-        ((40.00, 35.00, 35.00), "decel"),  # T8
-        ((31.00, 30.00, 30.00), "decel"),  # T9
-        ((30.00, 29.01, 29.01), "none"),   # T10
-        ((27.15, 33.45, 32.49), "none"),   # T11
-        ((33.45, 32.49, 25.51), "none"),   # T12
-        ((51.50, 30.50, 11.00), "none"),   # T13
-        ((30.50, 11.00, 11.50), "decel"),  # T14
+        ((10.00, 9.50, 9.51), "rise"),    # T1-R4: any increase qualifies
+        ((10.00, 9.50, 9.50), "none"),    # T2-R4: flat does not
+        ((10.00, 9.50, 9.49), "none"),    # T3-R4: a decrease does not
+        ((5.00, 1.00, 1.01), "rise"),     # T4-R4: a small increase at the floor
+        ((40.00, 34.00, 31.00), "none"),  # T8-R4: deceleration is no longer a path (K fell)
+        ((30.00, 30.00, 31.50), "rise"),  # T9-R4: the old 2-point boundary is irrelevant
+        ((10.00, 0.00, 0.01), "rise"),    # the note's edge case: 0.00 -> 0.01
     ],
-    ids=[f"T{n}" for n in range(1, 15)],
+    ids=["T1-R4", "T2-R4", "T3-R4", "T4-R4", "T8-R4", "T9-R4", "floor-zero"],
 )
 def test_daily_turn_type(ks, expected):
     assert daily_type(*ks) == expected
@@ -65,25 +65,30 @@ def test_daily_turn_type(ks, expected):
 @pytest.mark.parametrize(
     "ks, expected",
     [
-        ((20.00, 20.00, 21.99), "none"), ((20.00, 20.00, 22.00), "rise"),   # T15
-        ((45.00, 30.00, 22.50), "decel"), ((45.00, 30.00, 22.40), "none"),  # T16
+        ((30.00, 25.00, 25.01), "rise"),  # T5-R4: any weekly increase
+        ((30.00, 25.00, 25.00), "none"),  # T6-R4: weekly flat
+        ((30.00, 25.00, 24.99), "none"),  # T7-R4: weekly decrease
     ],
-    ids=["T15-short", "T15", "T16", "T16-short"],
+    ids=["T5-R4", "T6-R4", "T7-R4"],
 )
 def test_weekly_turn_type(ks, expected):
     assert weekly_type(*ks) == expected
 
 
-def test_boundaries_survive_floating_point_noise():
-    assert 32.3 - 30.3 < 2.0  # the raw difference falls short of the threshold
-    assert daily_type(30.3, 30.3, 32.3) == "rise"
+def test_a_flat_k_that_differs_by_float_noise_is_not_a_rise():
+    assert 0.1 + 0.2 != 0.3  # the two K values below differ only in the last bits
+    assert daily_type(30.0, 0.1 + 0.2, 0.3) == "none"
 
 
-@pytest.mark.parametrize("missing", ["sb_k", "sb_k_prev", "sb_k_prev2", "sb_wk_k", "sb_wk_k2", "sb_wk_k3"])
-def test_any_missing_k_means_no_turn_types_and_no_turn(missing):
+@pytest.mark.parametrize("missing, daily, weekly", [
+    ("sb_k", None, "rise"), ("sb_k_prev", None, "rise"), ("sb_wk_k", "rise", None), ("sb_wk_k2", "rise", None),
+    ("sb_k_prev2", "rise", "rise"), ("sb_wk_k3", "rise", "rise"),  # the bar before the last pair only feeds dk_prev
+])
+def test_a_missing_k_leaves_that_timeframe_without_a_turn_type(missing, daily, weekly):
     log = evaluate_stock("XYZ", row_df(**{missing: float("nan")})).diagnostics
-    assert log["sb_daily_turn_type"] is None and log["sb_weekly_turn_type"] is None
-    assert log["sb_turn_ok"] is False and "turn" in log["fail_reasons"]
+    assert (log["sb_daily_turn_type"], log["sb_weekly_turn_type"]) == (daily, weekly)
+    assert log["sb_turn_ok"] is (daily == weekly == "rise")
+    assert ("turn" in log["fail_reasons"]) is (daily != "rise" or weekly != "rise")
 
 
 # --- T17-T19: completed weeks only, through real prices ------------------------------------------
@@ -107,8 +112,9 @@ def weekly_fields(log: dict) -> dict:
 
 def test_t17_in_progress_week_is_ignored():
     midweek = rally_prices("2026-06-10")
-    partial_k = stochastic(resample_ohlcv(midweek, "W-FRI"), *SB_STOCH)[0]
-    assert partial_k.iloc[-1] - partial_k.iloc[-2] >= 2.0  # counting the open week would give a rise
+    partial_k = stochastic(
+        resample_ohlcv(midweek, "W-FRI"), SB_STOCH_WEEKLY_PERIOD, SB_STOCH_K_SMOOTH, SB_STOCH_D_SMOOTH)[0]
+    assert partial_k.iloc[-1] > partial_k.iloc[-2]  # counting the open week would give a rise
     log = logged("2026-06-10", "2026-06-10T17:00", midweek)
     assert log["sb_weekly_turn_type"] == "none" and log["sb_weekly_week_end_date"] == "2026-06-05"
     assert log["sb_weekly_k_1"] == pytest.approx(partial_k.iloc[-2])
@@ -143,17 +149,16 @@ def outcome(**changes):
 @pytest.mark.parametrize(
     "changes, expected",
     [
-        (NO_WEEKLY, (L1_FAIL, ["turn"], "daily")),                              # G1 rise
-        ({**NO_WEEKLY, **DAILY_DECEL}, (L1_FAIL, ["turn"], "daily")),           # G1 decel
+        (NO_WEEKLY, (L1_FAIL, ["turn"], "daily")),                              # G1
         (NO_DAILY, (L1_FAIL, ["turn"], "weekly")),                              # G2
         ({}, (L1_PASS, [], "both")),                                            # G3
-        (DAILY_DECEL, (L1_PASS, [], "both")),                                   # G3, daily decel
+        (DAILY_DECEL, (L1_FAIL, ["turn"], "weekly")),                           # G3 (R4): a decelerating fall is no turn
         ({**NO_DAILY, **NO_WEEKLY}, (L1_FAIL, ["turn"], "none")),               # G4
         ({"sb_wk_d": 50.0}, (L1_FAIL, ["weekly"], "both")),                     # G6
         ({"sb_k_prev2": 44.0, "sb_k_prev": 46.0, "sb_k": 50.0}, (L1_FAIL, ["daily"], "both")),  # G7
         ({**NO_DAILY, **NO_WEEKLY, "sb_atr_pct": 2.99}, (L1_FAIL, ["atr", "turn"], "none")),    # G8
     ],
-    ids=["G1-rise", "G1-decel", "G2", "G3", "G3-decel", "G4", "G6", "G7", "G8"],
+    ids=["G1", "G2", "G3", "G3-decel", "G4", "G6", "G7", "G8"],
 )
 def test_gate(changes, expected):
     assert outcome(**changes) == expected

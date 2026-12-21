@@ -3,20 +3,20 @@ after_batch hook (scripts/refresh_job.py): the capitulation file (roc_warnings.p
 line. None of it is row data, and a failure here never stops the
 batch (the job catches it)."""
 
-from src.setups.short_bursts.combine import STATUS_DEVELOPING, STATUS_MONITORED, STATUS_QUALIFIED
+from src.setups.short_bursts.combine import STATUS_DEVELOPING, STATUS_MONITORED, STATUS_PRIMED
 from src.setups.short_bursts.roc_warnings import ROC_WARNINGS_FILENAME, update_roc_warnings
 from src.setups.short_bursts.rules_engine import L1_NOT_EVALUABLE
 
 
 def summary_line(rows: dict[str, dict], capitulation_rows: int) -> str:
     """Counts of this batch's rows by status plus how many are NOT_EVALUABLE (a subset of Monitored)."""
-    by_status = {name: 0 for name in (STATUS_QUALIFIED, STATUS_DEVELOPING, STATUS_MONITORED)}
+    by_status = {name: 0 for name in (STATUS_PRIMED, STATUS_DEVELOPING, STATUS_MONITORED)}
     for row in rows.values():
         if row.get("status") in by_status:
             by_status[row["status"]] += 1
     not_evaluable = sum(1 for row in rows.values() if row.get("l1_state") == L1_NOT_EVALUABLE)
     return (
-        f"[short_bursts] {len(rows)} ticker(s) in this batch: {by_status[STATUS_QUALIFIED]} Qualified, "
+        f"[short_bursts] {len(rows)} ticker(s) in this batch: {by_status[STATUS_PRIMED]} Primed, "
         f"{by_status[STATUS_DEVELOPING]} Developing, {by_status[STATUS_MONITORED]} Monitored, "
         f"{not_evaluable} NOT_EVALUABLE; {capitulation_rows} capitulation row(s) in {ROC_WARNINGS_FILENAME}."
     )

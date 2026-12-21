@@ -4,7 +4,7 @@ examination without deriving anything from price data.
 
 The baseline qualifies: L1 passes on the slope route, L2 is CONFIRMED by a touch today, the
 weekly anchor is a live TURNED (K 18 -> 23, no StrongTurned), the RSI regime holds and the
-monthly stoch is up - Qualified, score 4.
+monthly stoch is up - Primed, score 4.
 """
 
 import pandas as pd

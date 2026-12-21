@@ -1,7 +1,8 @@
-"""Short Bursts combine: turns tonight's L2 result into one status per ticker and reads the QQQ regime
-as an independent, informational label (the interim mapping of change note L2 R2, 2026-12-14), and
-composes the setup's whole result (`evaluate_short_bursts`, the Setup's evaluate). Pure logic, no I/O,
-no state. QQQ never affects which bucket a row lands in.
+"""Short Bursts combine: turns tonight's L2 result and L1's stretch tier into one status per ticker -
+Primed, Developing or Monitored - and reads the QQQ regime as an independent, informational label.
+Composes the setup's whole result (`evaluate_short_bursts`, the Setup's evaluate). Pure logic, no I/O,
+no state. QQQ never affects which bucket a row lands in. (L1L2 R4, 2026-12-20: EMA confluence promotes a
+tier-B name to Primed; there is no conviction level.)
 """
 
 from dataclasses import dataclass, field
@@ -16,7 +17,7 @@ QQQ_WEAK = "weak"
 QQQ_NEUTRAL = "neutral"
 QQQ_NA = "n/a"
 
-STATUS_QUALIFIED = "QUALIFIED"
+STATUS_PRIMED = "PRIMED"
 STATUS_DEVELOPING = "DEVELOPING"
 STATUS_MONITORED = "MONITORED"
 
@@ -30,12 +31,13 @@ def qqq_display_for(qqq_weak: bool | None) -> str:
     return QQQ_WEAK if qqq_weak else QQQ_NEUTRAL
 
 
-def status_for(l2_result: str, stretch_tier: str | None) -> str:
-    """An L2 PASS is Qualified on stretch tier A and Developing on tier B; everything else -
+def status_for(l2_result: str, stretch_tier: str | None, ema_confluence: bool = False) -> str:
+    """An L2 PASS is Primed on stretch tier A and Developing on tier B, except that EMA confluence (the
+    close near a daily and a weekly major EMA) takes a tier-B pass to Primed too; everything else -
     including an L1 that did not pass and NOT_EVALUABLE - is Monitored."""
     if l2_result != L2_PASS:
         return STATUS_MONITORED
-    return STATUS_QUALIFIED if stretch_tier == TIER_A else STATUS_DEVELOPING
+    return STATUS_PRIMED if stretch_tier == TIER_A or ema_confluence else STATUS_DEVELOPING
 
 
 def _regime_today(df: pd.DataFrame) -> float | None:
@@ -61,7 +63,9 @@ def combine(l1: EvalResult, l2: L2Result, df: pd.DataFrame) -> ShortBurstsResult
     pct = _regime_today(df)
     weak = None if pct is None else pct >= SB_QQQ_BELOW_EMA21_MIN_PCT
     qqq_display = qqq_display_for(weak)  # as of today; informational, never moves a row between buckets
-    status = status_for(l2.result, l1.diagnostics.get("stretch_tier"))
+    confluence = bool(l1.diagnostics.get("ema_confluence"))
+    status = status_for(l2.result, l1.diagnostics.get("stretch_tier"), confluence)
+    promoted = status != status_for(l2.result, l1.diagnostics.get("stretch_tier"))  # only confluence moved the row
 
     diagnostics = {
         **l1.diagnostics,
@@ -81,6 +85,7 @@ def combine(l1: EvalResult, l2: L2Result, df: pd.DataFrame) -> ShortBurstsResult
         "sb_qqq_below_ema21_pct": pct,
         "sb_qqq_today_below_ema21_pct": pct,  # the dashboard's regime header reads this one
         "sb_qqq_display": qqq_display,
+        "ema_confluence_promoted": promoted,
         "sb_status": status,
     }
     return ShortBurstsResult(

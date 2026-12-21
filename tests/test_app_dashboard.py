@@ -28,14 +28,14 @@ TURNING = {"wk_s_k": 29.0, "wk_s_k_prev": 30.0, "wk_s_d": 36.0, "wk_s_d_prev": 4
 # Negative, shrinking weekly MACD histogram: what used to raise the MACD TURNING badge.
 MACD = {"weekly_hist_now": -0.05, "weekly_hist_t1": -0.1, "weekly_hist_t2": -0.2, "weekly_hist_t3": -0.3}
 SCENARIOS = {
-    "QUALIFIED": ("QUALIFIED", {}),
+    "PRIMED": ("PRIMED", {}),
     "DEVELOPING": ("DEVELOPING", {**TURNING, **MACD}),
     "L1_PASS": ("MONITORED", {"touch_age": None}),
     "L1_FAIL": ("MONITORED", {"l1_ema50": 95.0, "l1_wclose": 90.0}),
     "NOT_EVALUABLE": ("MONITORED", {"l1_completed_weeks": 20}),
 }
 EXPECTED_LINES = {
-    "QUALIFIED": "Trend ✓ Pullback ✓ Strength ✓ (Stoch +2, RSI +1, Mo ↗ +1) | Score 4/5",
+    "PRIMED": "Trend ✓ Pullback ✓ Strength ✓ (Stoch +2, RSI +1, Mo ↗ +1) | Score 4/5",
     "DEVELOPING": "Trend ✓ Pullback ✓ Strength ↗ (Stoch +1, RSI +1, Mo ↗ +1) | Score 3/5",
     "L1_PASS": "Trend ✓ Pullback ✕ Strength –",
     "L1_FAIL": "Trend ✕ Pullback ✓ Strength –",
@@ -74,8 +74,8 @@ def dashboard(tmp_path, monkeypatch):
 
     store = MemoryBackend()
     doc = pins.empty_doc()
-    for name in ("QUALIFIED", "DEVELOPING", "L1_FAIL"):
-        doc = pins.add_pin(doc, SETUP, tickers[name], "qualified", "2026-11-30T12:00Z")
+    for name in ("PRIMED", "DEVELOPING", "L1_FAIL"):
+        doc = pins.add_pin(doc, SETUP, tickers[name], "primed", "2026-11-30T12:00Z")
     store.files[pins.PINS_PATH] = (doc, 1)
     monkeypatch.setattr(user_store, "TEST_BACKEND", store)
 
@@ -105,12 +105,12 @@ def test_dashboard_shows_the_new_line_on_rows_and_pinned_tiles(dashboard):
 
     for name, ticker in tickers.items():
         of_ticker = [_text(b) for b in blocks if f">{ticker}<" in b]
-        pinned = name in ("QUALIFIED", "DEVELOPING", "L1_FAIL")
+        pinned = name in ("PRIMED", "DEVELOPING", "L1_FAIL")
         assert len(of_ticker) == (2 if pinned else 1), name  # list row, plus a wall tile if pinned
         assert all(EXPECTED_LINES[name] in text for text in of_ticker), (name, of_ticker)
 
     html = "\n".join(blocks)
-    assert "1 Qualified" in html and "1 Developing" in html and "4 Monitored" in html
+    assert "1 Primed" in html and "1 Developing" in html and "4 Monitored" in html
     assert NO_EVALUATION in _text(html)  # the all-null row
     # Fixture 10, on everything rendered; retired fields never print as a literal None.
     assert not [text for text in (*OLD_COPY, "None") if text in html]
@@ -125,11 +125,11 @@ def test_dashboard_right_after_the_full_reset(dashboard, tmp_path):
     path.write_text(json.dumps(doc))
     (tmp_path / "state" / "refresh_queue.json").write_text(json.dumps({"remaining": [r["ticker"] for r in rows]}))
 
-    # With nothing Qualified or Developing, the setup section starts collapsed.
+    # With nothing Primed or Developing, the setup section starts collapsed.
     blocks = _run_with_monitored_open(at, setup_starts_collapsed=True)
 
     html = "\n".join(blocks)
-    assert "0 Qualified" in html and "0 Developing" in html and f"{len(rows)} Monitored" in html
-    for name in ("QUALIFIED", "DEVELOPING", "L1_FAIL"):  # the pins stay on the wall
+    assert "0 Primed" in html and "0 Developing" in html and f"{len(rows)} Monitored" in html
+    for name in ("PRIMED", "DEVELOPING", "L1_FAIL"):  # the pins stay on the wall
         tile = [_text(b) for b in blocks if f">{tickers[name]}<" in b and "sd-tile-bottom" in b]
         assert len(tile) == 1 and NO_EVALUATION in tile[0] and f"{name} Inc" in tile[0]

@@ -18,10 +18,10 @@ from src.setups.momentum_continuation.rules_engine import (
     L1_PASS,
     STATUS_DEVELOPING,
     STATUS_MONITORED,
-    STATUS_QUALIFIED,
+    STATUS_PRIMED,
     evaluate_stock,
 )
-from src.status_groups import GROUP_DEVELOPING, GROUP_OTHER, GROUP_QUALIFIED
+from src.status_groups import GROUP_DEVELOPING, GROUP_OTHER, GROUP_PRIMED
 
 
 def test_registry_lists_momentum_continuation_then_short_bursts():
@@ -47,10 +47,10 @@ def test_momentum_continuation_wraps_the_real_indicator_and_eval_functions():
     assert momentum_continuation.evaluate is evaluate_stock
 
 
-def _qualified_result() -> EvalResult:
+def _primed_result() -> EvalResult:
     return EvalResult(
         ticker="NVDA",
-        status=STATUS_QUALIFIED,
+        status=STATUS_PRIMED,
         evaluated_session="2026-11-06",
         l1_state=L1_PASS,
         weekly={"k_now": 23.0, "k_prev": 18.0, "rsi_now": 55.0, "rsi_prev": 50.0},
@@ -60,12 +60,12 @@ def _qualified_result() -> EvalResult:
 
 
 def test_serialize_round_trips_every_eval_result_field():
-    result = _qualified_result()
+    result = _primed_result()
     row = momentum_continuation.serialize(result)
 
-    assert row["status"] == STATUS_QUALIFIED
+    assert row["status"] == STATUS_PRIMED
     assert row["label"] is None
-    assert row["ui_group"] == GROUP_QUALIFIED
+    assert row["ui_group"] == GROUP_PRIMED
     assert row["evaluated_session"] == "2026-11-06"
     assert row["l1_state"] == L1_PASS
     assert row["l3_detail"] == {"stoch_pts": None, "rsi_pts": None, **result.weekly}
@@ -76,7 +76,7 @@ def test_serialize_round_trips_every_eval_result_field():
 @pytest.mark.parametrize(
     "status, l1_state, group",
     [
-        (STATUS_QUALIFIED, L1_PASS, GROUP_QUALIFIED),
+        (STATUS_PRIMED, L1_PASS, GROUP_PRIMED),
         (STATUS_DEVELOPING, L1_PASS, GROUP_DEVELOPING),
         (STATUS_MONITORED, L1_FAIL, GROUP_OTHER),
         (STATUS_MONITORED, L1_NOT_EVALUABLE, GROUP_OTHER),

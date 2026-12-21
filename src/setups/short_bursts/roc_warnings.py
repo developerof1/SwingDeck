@@ -7,7 +7,7 @@ The file is a plain CSV, not an append-only log and with no rule_version: one ro
 (ticker, date), where date is the evaluated session. Re-evaluating the same session (the job
 runs hourly) rewrites that row, or removes it if the tag is gone; rows of other sessions
 and tickers are never touched. final_status is the row's combine status for that session
-(QUALIFIED / DEVELOPING / MONITORED), refreshed whenever the row is rewritten. It has to be CSV,
+(PRIMED / DEVELOPING / MONITORED), refreshed whenever the row is rewritten. It has to be CSV,
 not JSON: refresh_job.load_prior_names reads every results/*.json and expects the results layout.
 """
 

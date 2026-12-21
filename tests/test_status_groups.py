@@ -6,20 +6,20 @@ mapping goes through. No setup-specific status or copy belongs in this file.
 from src.status_groups import (
     DOT_DEVELOPING,
     DOT_OTHER,
-    DOT_QUALIFIED,
+    DOT_PRIMED,
     GROUP_DEVELOPING,
     GROUP_DOT,
     GROUP_LABEL,
     GROUP_OTHER,
-    GROUP_QUALIFIED,
+    GROUP_PRIMED,
     GROUP_UNKNOWN,
     group_for_status,
 )
 
 
 def test_group_for_status_looks_up_the_given_mapping():
-    mapping = {"FOO": GROUP_QUALIFIED, "BAR": GROUP_DEVELOPING}
-    assert group_for_status("FOO", mapping) == GROUP_QUALIFIED
+    mapping = {"FOO": GROUP_PRIMED, "BAR": GROUP_DEVELOPING}
+    assert group_for_status("FOO", mapping) == GROUP_PRIMED
     assert group_for_status("BAR", mapping) == GROUP_DEVELOPING
 
 
@@ -28,10 +28,10 @@ def test_group_for_status_falls_back_to_unknown_for_an_unmapped_status():
 
 
 def test_every_group_has_a_dot_and_a_label():
-    for group in (GROUP_QUALIFIED, GROUP_DEVELOPING, GROUP_OTHER, GROUP_UNKNOWN):
+    for group in (GROUP_PRIMED, GROUP_DEVELOPING, GROUP_OTHER, GROUP_UNKNOWN):
         assert group in GROUP_DOT
         assert group in GROUP_LABEL
 
 
 def test_dot_colors_are_distinct():
-    assert len({DOT_QUALIFIED, DOT_DEVELOPING, DOT_OTHER}) == 3
+    assert len({DOT_PRIMED, DOT_DEVELOPING, DOT_OTHER}) == 3

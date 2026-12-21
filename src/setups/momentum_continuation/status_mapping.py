@@ -5,7 +5,7 @@ docs/Momentum_Continuation_V2_ChangeNote_Round2_UI_2026-11-30.md). No setup othe
 this one should ever need to read this file.
 
 Every row shows the same three checks in the same order - Trend (L1), Pullback (L2),
-Strength (L3) - and Qualified and Developing rows add what makes up the score. The section a
+Strength (L3) - and Primed and Developing rows add what makes up the score. The section a
 row sits in already says its status, so the row never repeats it.
 
 Glyphs are literal characters, colored muted (never red/green, never an alarm color),
@@ -33,12 +33,12 @@ from src.setups.momentum_continuation.rules_engine import (
     L3_TURNING,
     STATUS_DEVELOPING,
     STATUS_MONITORED,
-    STATUS_QUALIFIED,
+    STATUS_PRIMED,
 )
-from src.status_groups import GROUP_DEVELOPING, GROUP_OTHER, GROUP_QUALIFIED
+from src.status_groups import GROUP_DEVELOPING, GROUP_OTHER, GROUP_PRIMED
 
 STATUS_TO_GROUP = {
-    STATUS_QUALIFIED: GROUP_QUALIFIED,
+    STATUS_PRIMED: GROUP_PRIMED,
     STATUS_DEVELOPING: GROUP_DEVELOPING,
     STATUS_MONITORED: GROUP_OTHER,
 }
@@ -87,7 +87,7 @@ def _strength(status: str | None, l1_state: str | None, l2_state: str | None, l3
         glyph = NOT_EVALUATED
     else:
         glyph = {
-            STATUS_QUALIFIED: PASSED,
+            STATUS_PRIMED: PASSED,
             STATUS_DEVELOPING: TURNING,
             STATUS_MONITORED: FAILED,
         }.get(status, NOT_EVALUATED)
@@ -126,7 +126,7 @@ def row_text(result: dict) -> str:
         _pullback(l2_state),
         _strength(status, l1_state, l2_state, diagnostics.get("l3_tier")),
     ])
-    if status not in (STATUS_QUALIFIED, STATUS_DEVELOPING):
+    if status not in (STATUS_PRIMED, STATUS_DEVELOPING):
         return checks
 
     parts = _score_parts(diagnostics)

@@ -6,9 +6,13 @@ docs/Short_Bursts_L1_ChangeNote_R1_2026-12-09.md and ..._R2_2026-12-14.md). Pure
 and the 10-session peak below-EMA21 percent, "Max Stretch Carry" - or Path B, the close within +/-3% of a
 weekly or daily EMA50/EMA200.)
 
-L1 is the gate: PASS if all five hold - weekly D below SB_WEEKLY_D_MAX, ATR% at or above
-SB_ATR_PCT_MIN, the close at least SB_BELOW_EMA21_MIN_PCT percent below EMA21, daily K below
-SB_DAILY_K_MAX, and the stochastic turning today (turn_fields, per SB_L1_TURN_TIMEFRAMES). FAIL
+(L1L2 R4, docs/Short_Bursts_L1L2_ChangeNote_R4_2026-12-20.md: the turn is any strict rise in K, daily 7,3,3 and
+weekly 14,3,3; a sixth gate vetoes a weekly MACD histogram that is negative and growing more negative; and
+`ema_confluence` is logged when the close is near a daily AND a weekly EMA - combine.py promotes on it.)
+
+L1 is the gate: PASS if all six hold - weekly D below SB_WEEKLY_D_MAX, ATR% at or above
+SB_ATR_PCT_MIN, the stretch (Path A or B), daily K below SB_DAILY_K_MAX, the stochastic turning
+today (turn_fields, per SB_L1_TURN_TIMEFRAMES), and no weekly MACD veto. FAIL
 otherwise, NOT_EVALUABLE under SB_MIN_WEEKS completed weekly bars. Every value comes from the
 completed bars of the evaluated session; nothing from an earlier run is read. The capitulation tag
 (ROC5 at or below SB_ROC_CAPITULATION_PCT) and the stretch tier (A/B) are logged, never gating.
@@ -24,11 +28,11 @@ from src.setups.short_bursts.gates import (
     SB_DAILY_K_MAX,
     SB_EMA_SPANS,
     SB_L1_EMA_PROXIMITY_PCT,
-    SB_L1_TURN_DECEL_MIN_PRIOR_PTS,
-    SB_L1_TURN_DECEL_RATIO,
+    SB_EMA_CONFLUENCE_DAILY,
+    SB_EMA_CONFLUENCE_WEEKLY,
     SB_L1_TURN_DECIMALS,
-    SB_L1_TURN_RISE_MIN_PTS,
     SB_L1_TURN_TIMEFRAMES,
+    SB_L1_WEEKLY_MACD_VETO,
     SB_MIN_WEEKS,
     SB_PRICE_TOLERANCE,
     SB_ROC_CAPITULATION_PCT,
@@ -50,9 +54,9 @@ FAIL_ATR = "atr"
 FAIL_STRETCH = "stretch"
 FAIL_DAILY = "daily"
 FAIL_TURN = "turn"
+FAIL_WEEKLY_MACD = "weekly_macd"
 
 TURN_RISE = "rise"
-TURN_DECEL = "decel"
 TURN_NONE = "none"
 
 SOURCE_BOTH = "both"
@@ -151,35 +155,30 @@ def _daily_gate(k) -> bool:
 
 
 def _k_change(later, earlier) -> float | None:
-    """The change in K between two bars, rounded for the boundary comparisons; None if either is missing."""
+    """The change in K between two bars, rounded so a flat K that differs by float noise reads as 0;
+    None if either is missing."""
     if not (_finite(later) and _finite(earlier)):
         return None
     return round(float(later - earlier), SB_L1_TURN_DECIMALS)
 
 
-def turn_type(dk_now: float, dk_prev: float) -> str:
-    """One timeframe's turn from its last two K changes. "rise": K up enough on the last bar (takes
-    precedence). "decel": K had been falling and the last change is at least SB_L1_TURN_DECEL_RATIO
-    smaller than that decline, flat and rising included. Otherwise "none"."""
-    if dk_now >= SB_L1_TURN_RISE_MIN_PTS:
-        return TURN_RISE
-    slowest_fall = round(dk_prev * (1 - SB_L1_TURN_DECEL_RATIO), SB_L1_TURN_DECIMALS)
-    if dk_prev <= -SB_L1_TURN_DECEL_MIN_PRIOR_PTS and dk_now >= slowest_fall:
-        return TURN_DECEL
-    return TURN_NONE
+def turn_type(dk_now: float | None) -> str | None:
+    """One timeframe's turn from its last K change: "rise" when K went up at all (strictly - flat and
+    falling are "none"), None when the change is unknown (a missing value turns nothing)."""
+    if dk_now is None:
+        return None
+    return TURN_RISE if dk_now > 0 else TURN_NONE
 
 
 def turn_fields(k, k_prev, k_prev2, wk_k1, wk_k2, wk_k3) -> dict:
     """Rule 5 from the last three daily K values (newest first) and those of the last three completed
-    weeks (W1 the latest): the logged turn fields, sb_turn_ok among them. If any of the six is
-    missing, neither timeframe gets a turn type and sb_turn_ok is False."""
+    weeks (W1 the latest): the logged turn fields, sb_turn_ok among them. Each timeframe turns on its own
+    last two K values; the earlier bar only feeds the logged prior change (sb_*_dk_prev, diagnostics only)."""
     daily_now, daily_prev = _k_change(k, k_prev), _k_change(k_prev, k_prev2)
     weekly_now, weekly_prev = _k_change(wk_k1, wk_k2), _k_change(wk_k2, wk_k3)
-    daily = weekly = None
-    if None not in (daily_now, daily_prev, weekly_now, weekly_prev):
-        daily, weekly = turn_type(daily_now, daily_prev), turn_type(weekly_now, weekly_prev)
-    daily_turns = daily not in (None, TURN_NONE)
-    weekly_turns = weekly not in (None, TURN_NONE)
+    daily, weekly = turn_type(daily_now), turn_type(weekly_now)
+    daily_turns = daily == TURN_RISE
+    weekly_turns = weekly == TURN_RISE
     if daily_turns and weekly_turns:
         source = SOURCE_BOTH
     elif daily_turns:
@@ -196,6 +195,22 @@ def turn_fields(k, k_prev, k_prev2, wk_k1, wk_k2, wk_k3) -> dict:
         "sb_weekly_dk_now": weekly_now, "sb_weekly_dk_prev": weekly_prev, "sb_weekly_turn_type": weekly,
         "sb_turn_ok": ok, "sb_turn_source": source,
     }
+
+
+def weekly_macd_veto(h_w1, h_w2) -> bool:
+    """Rule 6 (L1L2 R4): the weekly MACD histogram is negative and became more negative this week -
+    H[W1] < H[W2] and H[W1] < 0, on completed weeks. False (no veto) when either bar is not computable
+    or the veto is switched off by SB_L1_WEEKLY_MACD_VETO."""
+    if not SB_L1_WEEKLY_MACD_VETO or not (_finite(h_w1) and _finite(h_w2)):
+        return False
+    return bool(h_w1 < h_w2 and h_w1 < 0)
+
+
+def ema_confluence(emas) -> bool:
+    """L1L2 R4 rule 3: the close is near at least one daily AND at least one weekly EMA (`emas` is the
+    ema_proximity_emas list). An empty or missing list is False."""
+    names = set(emas or ())
+    return bool(names & set(SB_EMA_CONFLUENCE_DAILY)) and bool(names & set(SB_EMA_CONFLUENCE_WEEKLY))
 
 
 def _capitulation(roc_pct) -> bool:
@@ -251,6 +266,7 @@ def evaluate_stock(ticker: str, df: pd.DataFrame) -> EvalResult:
     diagnostics = {
         **_logged_fields(latest),
         "sb_weekly_gate": None, "sb_atr_gate": None, "sb_stretch_gate": None, "sb_daily_gate": None,
+        "sb_weekly_macd_gate": None, "weekly_macd_veto": None, "ema_confluence": None,
         "capitulation": False, "stretch_tier": None, "fail_reasons": None,
         "effective_below_ema21_pct": None, "stretch_carried": None, "ema_proximity_pass": None,
         "ema_proximity_emas": None, "l1_path": None,
@@ -277,12 +293,14 @@ def evaluate_stock(ticker: str, df: pd.DataFrame) -> EvalResult:
         "daily_ema50": latest.get("sb_dist_ema50_pct"), "daily_ema200": latest.get("sb_dist_ema200_pct"),
     })
     path_b = bool(near)
+    veto = weekly_macd_veto(latest.get("sb_macd_h1"), latest.get("sb_macd_h2"))
     gates = {
         FAIL_WEEKLY: _weekly_gate(latest.get("sb_wk_d")),
         FAIL_ATR: _atr_gate(latest.get("sb_atr_pct")),
         FAIL_STRETCH: path_a or path_b,
         FAIL_DAILY: _daily_gate(latest.get("sb_k")),
         FAIL_TURN: turn["sb_turn_ok"],
+        FAIL_WEEKLY_MACD: not veto,
     }
     capitulation = _capitulation(latest.get("sb_roc_pct"))
     fail_reasons = [name for name, passed in gates.items() if not passed]
@@ -296,6 +314,7 @@ def evaluate_stock(ticker: str, df: pd.DataFrame) -> EvalResult:
         l1_path={(True, True): PATH_AB, (True, False): PATH_A, (False, True): PATH_B}.get((path_a, path_b)),
         sb_weekly_gate=gates[FAIL_WEEKLY], sb_atr_gate=gates[FAIL_ATR],
         sb_stretch_gate=gates[FAIL_STRETCH], sb_daily_gate=gates[FAIL_DAILY],
+        sb_weekly_macd_gate=gates[FAIL_WEEKLY_MACD], weekly_macd_veto=veto, ema_confluence=ema_confluence(near),
         capitulation=capitulation,
         stretch_tier=tier,
         fail_reasons=fail_reasons,

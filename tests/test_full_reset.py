@@ -18,14 +18,14 @@ from src import pins, user_store
 SETUP_ID = "momentum_continuation"
 PINNED = ("PIN1", "PIN2")
 TICKERS = (*PINNED, "FREE1", "FREE2", "FREE3")
-OLD_STATUS = "OLD_QUALIFIED"
-NEW_STATUSES = {"QUALIFIED", "DEVELOPING", "MONITORED"}
+OLD_STATUS = "OLD_PRIMED"
+NEW_STATUSES = {"PRIMED", "DEVELOPING", "MONITORED"}
 
 
 def _old_row(ticker: str) -> dict:
     return {
         "ticker": ticker, "name": f"{ticker} Inc", "sector": "S", "thesis": "T",
-        "status": OLD_STATUS, "ui_group": "qualified", "evaluated_session": "2026-11-27",
+        "status": OLD_STATUS, "ui_group": "primed", "evaluated_session": "2026-11-27",
         "l1_state": "PASS", "l2_state": "ARMED", "armed": True, "l3_score": 4, "flags": [],
         "macd_turning": True, "diagnostics": {"close": 10.0, "score_now": 4},
     }
@@ -71,7 +71,7 @@ def repo(tmp_path, monkeypatch):
     store = user_store.MemoryBackend()
     doc = pins.empty_doc()
     for ticker in PINNED:
-        doc = pins.add_pin(doc, SETUP_ID, ticker, "qualified", "2026-11-27T12:00Z")
+        doc = pins.add_pin(doc, SETUP_ID, ticker, "primed", "2026-11-27T12:00Z")
     store.files[pins.PINS_PATH] = (doc, 1)
     monkeypatch.setattr(user_store, "TEST_BACKEND", store)
     return {"results": results / "w.json", "queue": state / "refresh_queue.json",
