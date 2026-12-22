@@ -9,12 +9,6 @@
     },
     {
       "setup": "short_bursts",
-      "ticker": "NOW",
-      "pinned_at": "2026-12-18T03:30Z",
-      "pinned_group": "qualified"
-    },
-    {
-      "setup": "short_bursts",
       "ticker": "CRSP",
       "pinned_at": "2026-12-18T18:16Z",
       "pinned_group": "qualified"
