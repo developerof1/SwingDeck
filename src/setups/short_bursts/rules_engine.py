@@ -63,6 +63,17 @@ FAIL_DAILY = "daily"
 FAIL_TURN = "turn"
 FAIL_WEEKLY_MACD = "weekly_macd"
 
+# The gates as the decision log (src/decision_log.py) names them, in the fixed order records list them, each paired with
+# the engine's own fail_reasons name. Log only: the engine's names above are what fail_reasons and the rows keep.
+LOG_GATES = (
+    ("weekly_d", FAIL_WEEKLY),
+    ("atr_pct", FAIL_ATR),
+    ("stretch", FAIL_STRETCH),
+    ("daily_k", FAIL_DAILY),
+    ("turn", FAIL_TURN),
+    ("weekly_macd", FAIL_WEEKLY_MACD),
+)
+
 TURN_RISE = "rise"
 TURN_DECEL = "decel"
 TURN_NONE = "none"
@@ -96,6 +107,9 @@ class EvalResult:
     flags: list = field(default_factory=list)
     # Every logged field, each rule's pieces separately; JSON-safe.
     diagnostics: dict = field(default_factory=dict)
+    # The decision log's view of the same evaluation: {log gate name: {"passed": bool, "values": {...}}} for every
+    # gate, none short-circuited; empty when NOT_EVALUABLE. Observation only - never serialized into the row.
+    gate_log: dict = field(default_factory=dict)
 
     @property
     def roc_warning(self) -> bool:
@@ -168,6 +182,19 @@ def proximity_emas(readings: dict) -> list[str]:
     return [name for name in PROXIMITY_EMAS if ema_supports(*readings.get(name, (None, None, None)))]
 
 
+def old_pass_new_fail_emas(readings: dict) -> list[str]:
+    """Decision-log flag for the EMA proximity gate: the PROXIMITY_EMAS whose close passes the pre-R5 distance
+    test (within SB_L1_EMA_PROXIMITY_PCT percent either side, inclusive) but fail the R5 three-part bounce test.
+    `readings` is the same mapping proximity_emas takes. Observation only."""
+    listed = []
+    for name in PROXIMITY_EMAS:
+        from_above, low_dist_pct, close_dist_pct = readings.get(name, (None, None, None))
+        old_pass = _finite(close_dist_pct) and abs(close_dist_pct) <= SB_L1_EMA_PROXIMITY_PCT + SB_PRICE_TOLERANCE
+        if old_pass and not ema_supports(from_above, low_dist_pct, close_dist_pct):
+            listed.append(name)
+    return listed
+
+
 def _daily_gate(k) -> bool:
     """Rule 4: daily K below SB_DAILY_K_MAX, rising or falling. A missing K fails."""
     return bool(_finite(k) and k < SB_DAILY_K_MAX)
@@ -179,6 +206,16 @@ def _k_change(later, earlier) -> float | None:
     if not (_finite(later) and _finite(earlier)):
         return None
     return round(float(later - earlier), SB_L1_TURN_DECIMALS)
+
+
+def rise_blocked_by_prior_up(k, k_prev, k_prev2) -> bool | None:
+    """Decision-log flag for the turn gate: K[t] > K[t-1] and K[t-1] > K[t-2] on the daily bars - a rise the R4 rule
+    counted and the R5 first-up-day rule does not. Compared on the same rounded changes as the turn itself, and
+    independent of SB_L1_DAILY_RISE_FIRST_UP_ONLY. None when a K is missing. Observation only."""
+    dk_now, dk_prev = _k_change(k, k_prev), _k_change(k_prev, k_prev2)
+    if dk_now is None or dk_prev is None:
+        return None
+    return bool(dk_now > 0 and dk_prev > 0)
 
 
 def turn_type(dk_now: float, dk_prev: float, first_up_only: bool = False) -> str:
@@ -286,6 +323,36 @@ def _logged_fields(latest) -> dict:
     }
 
 
+def _gate_log(latest, gates, turn, effective, path_a, path_b, near, old_pass_new_fail, veto) -> dict:
+    """The decision log's per-gate record of this evaluation, from the values the gates just used (nothing is
+    recomputed). Every gate is present whatever the others did. `values` carry the measured numbers each gate
+    read plus, where a gate is an OR of paths, each path's own result, and the two R5 flags."""
+    values = {
+        FAIL_WEEKLY: {"weekly_d": _rounded(latest.get("sb_wk_d"), 6)},
+        FAIL_ATR: {"atr_pct": _rounded(latest.get("sb_atr_pct"), 6)},
+        FAIL_STRETCH: {
+            "path_a": path_a, "path_b": path_b,
+            "below_ema21_pct": _rounded(latest.get("sb_below_ema21_pct"), 6),
+            "peak_below_ema21_pct": _rounded(latest.get("sb_peak_below_ema21_pct"), 6),
+            "effective_below_ema21_pct": _rounded(effective, 6),
+            "ema_proximity_emas": list(near),
+            "old_pass_new_fail_emas": list(old_pass_new_fail),
+        },
+        FAIL_DAILY: {"daily_k": _rounded(latest.get("sb_k"), 6)},
+        FAIL_TURN: {
+            "daily_turn_type": turn["sb_daily_turn_type"], "weekly_turn_type": turn["sb_weekly_turn_type"],
+            "turn_source": turn["sb_turn_source"],
+            "rise_blocked_by_prior_up": rise_blocked_by_prior_up(
+                latest.get("sb_k"), latest.get("sb_k_prev"), latest.get("sb_k_prev2")),
+        },
+        FAIL_WEEKLY_MACD: {
+            "macd_hist_w1": _rounded(latest.get("sb_macd_h1"), 6), "macd_hist_w2": _rounded(latest.get("sb_macd_h2"), 6),
+            "veto": veto,
+        },
+    }
+    return {log_name: {"passed": bool(gates[engine_name]), "values": values[engine_name]} for log_name, engine_name in LOG_GATES}
+
+
 def evaluate_stock(ticker: str, df: pd.DataFrame) -> EvalResult:
     """Evaluate one ticker's last completed session. An empty frame (no completed session)
     is NOT_EVALUABLE with no session date."""
@@ -325,10 +392,11 @@ def evaluate_stock(ticker: str, df: pd.DataFrame) -> EvalResult:
         "weekly_ema50": latest.get("sb_wk_ema50_dist_pct"), "weekly_ema200": latest.get("sb_wk_ema200_dist_pct"),
         "daily_ema50": latest.get("sb_dist_ema50_pct"), "daily_ema200": latest.get("sb_dist_ema200_pct"),
     }
-    near = proximity_emas({
+    readings = {
         name: (_py(latest.get(f"sb_sup_{name}_from_above")), _py(latest.get(f"sb_sup_{name}_low_dist_pct")), close_dist[name])
         for name in PROXIMITY_EMAS
-    })
+    }
+    near = proximity_emas(readings)
     path_b = bool(near)
     veto = weekly_macd_veto(latest.get("sb_macd_h1"), latest.get("sb_macd_h2"))
     gates = {
@@ -340,6 +408,9 @@ def evaluate_stock(ticker: str, df: pd.DataFrame) -> EvalResult:
         FAIL_WEEKLY_MACD: not veto,
     }
     capitulation = _capitulation(latest.get("sb_roc_pct"))
+    gate_log = _gate_log(
+        latest, gates, turn, effective, path_a, path_b, near, old_pass_new_fail_emas(readings), veto,
+    )
     fail_reasons = [name for name, passed in gates.items() if not passed]
     tier = _stretch_tier(effective, capitulation)
     if path_b and not path_a:
@@ -364,4 +435,5 @@ def evaluate_stock(ticker: str, df: pd.DataFrame) -> EvalResult:
         capitulation=capitulation,
         flags=[FLAG_CAPITULATION] if capitulation else [],
         diagnostics=diagnostics,
+        gate_log=gate_log,
     )

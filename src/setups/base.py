@@ -47,6 +47,10 @@ class Setup:
     # evaluated. A failure inside it is reported and never stops the batch. Not run by the
     # TICKERS_OVERRIDE debug path, which writes nothing. Momentum Continuation has none.
     after_batch: Callable[[dict[str, dict], str], None] | None = None
+    # (ticker, the object `evaluate` returned) -> decision-log records (src/decision_log.py), possibly empty.
+    # Optional and observation-only: scripts/refresh_job.py collects them for each scheduled batch and writes the
+    # session files after the results merge; a failure inside it is reported and never touches the row or the batch.
+    decision_records: Callable[[str, Any], list[dict]] | None = None
     # Dashboard hooks, both optional (Momentum Continuation uses neither). header_for: one setup's
     # whole results block for a watchlist -> a single plain-text line shown once above that setup's
     # section, or None for nothing. sort_key_for: serialized row -> a sort key for ordering the rows

@@ -63,6 +63,7 @@ from datetime import date, datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from src import decision_log
 from src.data_engine import to_dataframe
 from src.providers.tiingo_provider import TiingoError, TiingoRateLimitError, fetch_daily_prices, fetch_ticker_meta
 from src.setups import list_setups
@@ -233,6 +234,7 @@ def evaluate_ticker(ticker: str, start_date: str, prior_names: dict[str, str], m
 
     by_setup: dict[str, dict] = {}
     setup_errors: dict[str, str] = {}
+    decision_records: list[dict] = []
     for setup in list_setups():
         try:
             enriched = setup.add_indicators(base_df)
@@ -240,8 +242,17 @@ def evaluate_ticker(ticker: str, start_date: str, prior_names: dict[str, str], m
             by_setup[setup.id] = setup.serialize(result)
         except Exception as exc:  # noqa: BLE001 - one setup's bug must not block the others
             setup_errors[setup.id] = str(exc)
+            continue
+        if setup.decision_records is not None:
+            try:  # the decision log is observation only: its failure never touches the row or the error lists
+                decision_records.extend(setup.decision_records(ticker, result))
+            except Exception as exc:  # noqa: BLE001
+                print(f"  ERROR [{setup.id}] decision log record for {ticker} failed: {exc}")
 
-    return {"ticker": ticker, "name": name, "by_setup": by_setup, "setup_errors": setup_errors}
+    return {
+        "ticker": ticker, "name": name, "by_setup": by_setup, "setup_errors": setup_errors,
+        "decision_records": decision_records,
+    }
 
 
 def evaluate_unique_tickers(
@@ -425,6 +436,21 @@ def run_after_batch_hooks(evaluations: dict[str, dict]) -> None:
             print(f"  ERROR [{setup.id}] after_batch hook failed: {exc}")
 
 
+def run_decision_log(evaluations: dict[str, dict]) -> None:
+    """Writes this batch's decision-log records (src/decision_log.py) into their session files under
+    results/decision_log/ - an upsert by ticker, so reruns and the other batches of the same night leave one
+    record per ticker - and prints each touched file's summary as one line. Observation only: a failure is
+    reported and skipped, never a reason to lose the batch or its queue progress."""
+    records = [r for ev in evaluations.values() for r in ev.get("decision_records", [])]
+    if not records:
+        return
+    try:
+        for setup_id, layer, summary in decision_log.write_records(os.path.join(RESULTS_DIR, decision_log.DEFAULT_DIRNAME), records):
+            print(decision_log.summary_line(setup_id, layer, summary))
+    except Exception as exc:  # noqa: BLE001 - the log is side work
+        print(f"  ERROR decision log write failed: {exc}")
+
+
 def prune_results_to_watchlist(watchlist_id: str, current_tickers: set[str]) -> None:
     """Drops result and error rows for tickers no longer in the watchlist. The merge above only
     ever adds or updates rows, so without this a ticker removed from watchlists/<id>.json would
@@ -522,6 +548,7 @@ def run_scheduled_batch(watchlists: list[dict], all_tickers: set[str], start_dat
         merge_watchlist_results(watchlist["id"], by_setup_results, by_setup_errors)
 
     run_after_batch_hooks(evaluations)
+    run_decision_log(evaluations)
 
     queue["remaining"] = [t for t in queue["remaining"] if t not in batch_set or t in rate_limited]
     save_queue(queue)

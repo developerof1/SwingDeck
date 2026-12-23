@@ -12,6 +12,7 @@ from src.setups.base import Setup
 from src.setups.short_bursts import regime
 from src.setups.short_bursts.combine import ShortBurstsResult, evaluate_short_bursts
 from src.setups.short_bursts.gates import SB_MIN_WEEKS, add_short_bursts_indicators
+from src.setups.short_bursts.l1_gate_log import decision_records
 from src.setups.short_bursts.side_outputs import after_batch
 from src.setups.short_bursts.status_mapping import STATUS_TO_GROUP, badges, regime_header, row_text, sort_key
 from src.status_groups import group_for_status
@@ -62,6 +63,7 @@ SETUP = Setup(
     reason_for=reason_for,
     badge_for=badges,
     after_batch=after_batch,
+    decision_records=decision_records,
     header_for=regime_header,
     sort_key_for=sort_key,
 )
