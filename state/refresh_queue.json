@@ -1,9 +1,6 @@
 {
   "night_key": "2026-12-25",
   "remaining": [
-    "SBUX",
-    "SFTBY",
-    "SHOP",
     "SKHY",
     "SMG",
     "SNOW",
@@ -82,5 +79,5 @@
   ],
   "total": 258,
   "rotation_cursor": 59,
-  "last_batch_at": "2026-12-25T17:49+00:00"
+  "last_batch_at": "2026-12-25T17:51+00:00"
 }
