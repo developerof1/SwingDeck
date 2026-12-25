@@ -1,7 +1,7 @@
 {
   "setups": {
     "momentum_continuation": {
-      "generated_at": "2026-12-25T10:49+00:00",
+      "generated_at": "2026-12-25T17:49+00:00",
       "evaluated_session": "2026-12-24",
       "results": [
         {
@@ -11509,10 +11509,10 @@
             "mo_computable": true,
             "l3_mo_ok": false,
             "l3_score": null,
-            "d_K": 53.03030303030294,
-            "d_D": 58.20884194825552,
-            "d_K_prev": 60.600420209540594,
-            "d_D_prev": 58.471512080632465,
+            "d_K": 53.030303030302946,
+            "d_D": 58.2088419482555,
+            "d_K_prev": 60.6004202095406,
+            "d_D_prev": 58.47151208063246,
             "d_cross_up": false
           }
         },
@@ -13251,7 +13251,7 @@
           "macd_turning": null,
           "diagnostics": {
             "close": 1529.8,
-            "atr_14": 48.074471989658285,
+            "atr_14": 48.07447198965828,
             "l1_slope_pass": false,
             "l1_r2_pass": false,
             "l1_mroll": false,
@@ -13276,7 +13276,7 @@
             "pb_ref_high": 1551.04,
             "pb_dip": false,
             "pb_active": false,
-            "pb_depth_atr": 0.4418145248598701,
+            "pb_depth_atr": 0.44181452485987016,
             "sup_n_valid_zones": 3,
             "sup_at_support": false,
             "sup_zone_bottom": null,
@@ -13627,7 +13627,7 @@
           "macd_turning": null,
           "diagnostics": {
             "close": 14.03,
-            "atr_14": 0.46638552431801705,
+            "atr_14": 0.46638552431801694,
             "l1_slope_pass": false,
             "l1_r2_pass": false,
             "l1_mroll": false,
@@ -13652,7 +13652,7 @@
             "pb_ref_high": 15.53,
             "pb_dip": false,
             "pb_active": true,
-            "pb_depth_atr": 3.216223321239246,
+            "pb_depth_atr": 3.216223321239247,
             "sup_n_valid_zones": 3,
             "sup_at_support": true,
             "sup_zone_bottom": 13.833403618920496,
@@ -14381,7 +14381,7 @@
           "macd_turning": false,
           "diagnostics": {
             "close": 5.44,
-            "atr_14": 0.31086149491240617,
+            "atr_14": 0.31086149491240606,
             "l1_slope_pass": true,
             "l1_r2_pass": false,
             "l1_mroll": false,
@@ -14406,13 +14406,13 @@
             "pb_ref_high": 6.9,
             "pb_dip": true,
             "pb_active": true,
-            "pb_depth_atr": 4.696625422879715,
+            "pb_depth_atr": 4.696625422879716,
             "sup_n_valid_zones": 4,
             "sup_at_support": false,
             "sup_zone_bottom": 4.999808309469737,
             "sup_zone_top": 5.289145178830263,
             "sup_zone_touches": 2,
-            "sup_cancel_level": 4.6781113149486835,
+            "sup_cancel_level": 4.678111314948684,
             "sup_broken": false,
             "l3_eval": true,
             "l3_tier": "NONE",
@@ -22052,7 +22052,7 @@
             "l1_r5_cut": false,
             "wk_ema21": 275.32436342219717,
             "mo_K": 51.69932287876738,
-            "mo_D": 64.80441263009449,
+            "mo_D": 64.80441263009448,
             "mo_Kmax4": 87.90998643104062,
             "mo_Dmax4": 92.44209173173526,
             "l2_knife_guard": null,
@@ -22110,7 +22110,7 @@
       "errors": []
     },
     "short_bursts": {
-      "generated_at": "2026-12-25T10:49+00:00",
+      "generated_at": "2026-12-25T17:49+00:00",
       "evaluated_session": "2026-12-24",
       "results": [
         {
