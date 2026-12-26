@@ -1,0 +1,3 @@
+STUB: placeholder, not a real labeled example. Live model calls are blocked while it is selected.
+VERDICT: NO
+Placeholder narrative. The images are blank grey squares.
