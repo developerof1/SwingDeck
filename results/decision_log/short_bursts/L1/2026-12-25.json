@@ -2,10 +2,10 @@
   "schema_version": 1,
   "summary": {
     "session_date": "2026-12-25",
-    "run_at": "2026-12-26T16:31:20+00:00",
-    "n_tickers": 90,
+    "run_at": "2026-12-26T20:59:20+00:00",
+    "n_tickers": 91,
     "n_not_evaluable": 0,
-    "n_evaluated": 90,
+    "n_evaluated": 91,
     "n_pass": 0,
     "per_gate": {
       "weekly_d": {
@@ -17,15 +17,15 @@
         "n_sole_blocker": 0
       },
       "stretch": {
-        "n_fail": 38,
+        "n_fail": 39,
         "n_sole_blocker": 0
       },
       "daily_k": {
-        "n_fail": 68,
+        "n_fail": 69,
         "n_sole_blocker": 2
       },
       "turn": {
-        "n_fail": 78,
+        "n_fail": 79,
         "n_sole_blocker": 3
       },
       "weekly_macd": {
@@ -36,7 +36,7 @@
     "failed_gate_count": {
       "1": 5,
       "2": 30,
-      "3_plus": 55
+      "3_plus": 56
     }
   },
   "records": [
@@ -129,6 +129,7 @@
     {"schema_version":1,"setup_id":"short_bursts","layer":"L1","session_date":"2026-12-25","ticker":"RTX","result":"FAIL","gates":{"weekly_d":{"passed":false,"values":{"weekly_d":80.258581}},"atr_pct":{"passed":false,"values":{"atr_pct":1.794359}},"stretch":{"passed":false,"values":{"path_a":false,"path_b":false,"below_ema21_pct":-3.755465,"peak_below_ema21_pct":2.004773,"effective_below_ema21_pct":2.004773,"ema_proximity_emas":[],"old_pass_new_fail_emas":[]}},"daily_k":{"passed":false,"values":{"daily_k":98.426673}},"turn":{"passed":false,"values":{"daily_turn_type":"none","weekly_turn_type":"rise","turn_source":"weekly","rise_blocked_by_prior_up":true}},"weekly_macd":{"passed":true,"values":{"macd_hist_w1":1.167315,"macd_hist_w2":0.598828,"veto":false}}},"failed_gates":["weekly_d","atr_pct","stretch","daily_k","turn"],"sole_blocker":null},
     {"schema_version":1,"setup_id":"short_bursts","layer":"L1","session_date":"2026-12-25","ticker":"RUT","result":"FAIL","gates":{"weekly_d":{"passed":true,"values":{"weekly_d":42.567419}},"atr_pct":{"passed":false,"values":{"atr_pct":1.520449}},"stretch":{"passed":false,"values":{"path_a":false,"path_b":false,"below_ema21_pct":-0.326589,"peak_below_ema21_pct":4.368123,"effective_below_ema21_pct":4.368123,"ema_proximity_emas":[],"old_pass_new_fail_emas":["weekly_ema50","daily_ema50","daily_ema200"]}},"daily_k":{"passed":false,"values":{"daily_k":90.78598}},"turn":{"passed":false,"values":{"daily_turn_type":"rise","weekly_turn_type":"none","turn_source":"daily","rise_blocked_by_prior_up":false}},"weekly_macd":{"passed":true,"values":{"macd_hist_w1":-1.985946,"macd_hist_w2":-2.392469,"veto":false}}},"failed_gates":["atr_pct","stretch","daily_k","turn"],"sole_blocker":null},
     {"schema_version":1,"setup_id":"short_bursts","layer":"L1","session_date":"2026-12-25","ticker":"SAP","result":"FAIL","gates":{"weekly_d":{"passed":true,"values":{"weekly_d":14.116883}},"atr_pct":{"passed":false,"values":{"atr_pct":1.997176}},"stretch":{"passed":true,"values":{"path_a":true,"path_b":false,"below_ema21_pct":-0.430271,"peak_below_ema21_pct":6.281286,"effective_below_ema21_pct":6.281286,"ema_proximity_emas":[],"old_pass_new_fail_emas":["weekly_ema50","daily_ema50","daily_ema200"]}},"daily_k":{"passed":false,"values":{"daily_k":97.280589}},"turn":{"passed":false,"values":{"daily_turn_type":"none","weekly_turn_type":"rise","turn_source":"weekly","rise_blocked_by_prior_up":true}},"weekly_macd":{"passed":true,"values":{"macd_hist_w1":-2.958315,"macd_hist_w2":-3.042892,"veto":false}}},"failed_gates":["atr_pct","daily_k","turn"],"sole_blocker":null},
-    {"schema_version":1,"setup_id":"short_bursts","layer":"L1","session_date":"2026-12-25","ticker":"SBGSY","result":"FAIL","gates":{"weekly_d":{"passed":true,"values":{"weekly_d":24.961535}},"atr_pct":{"passed":false,"values":{"atr_pct":2.095509}},"stretch":{"passed":false,"values":{"path_a":false,"path_b":false,"below_ema21_pct":-1.309822,"peak_below_ema21_pct":5.104706,"effective_below_ema21_pct":5.104706,"ema_proximity_emas":[],"old_pass_new_fail_emas":[]}},"daily_k":{"passed":false,"values":{"daily_k":91.753147}},"turn":{"passed":false,"values":{"daily_turn_type":"none","weekly_turn_type":"rise","turn_source":"weekly","rise_blocked_by_prior_up":false}},"weekly_macd":{"passed":true,"values":{"macd_hist_w1":-1.05902,"macd_hist_w2":-1.401965,"veto":false}}},"failed_gates":["atr_pct","stretch","daily_k","turn"],"sole_blocker":null}
+    {"schema_version":1,"setup_id":"short_bursts","layer":"L1","session_date":"2026-12-25","ticker":"SBGSY","result":"FAIL","gates":{"weekly_d":{"passed":true,"values":{"weekly_d":24.961535}},"atr_pct":{"passed":false,"values":{"atr_pct":2.095509}},"stretch":{"passed":false,"values":{"path_a":false,"path_b":false,"below_ema21_pct":-1.309822,"peak_below_ema21_pct":5.104706,"effective_below_ema21_pct":5.104706,"ema_proximity_emas":[],"old_pass_new_fail_emas":[]}},"daily_k":{"passed":false,"values":{"daily_k":91.753147}},"turn":{"passed":false,"values":{"daily_turn_type":"none","weekly_turn_type":"rise","turn_source":"weekly","rise_blocked_by_prior_up":false}},"weekly_macd":{"passed":true,"values":{"macd_hist_w1":-1.05902,"macd_hist_w2":-1.401965,"veto":false}}},"failed_gates":["atr_pct","stretch","daily_k","turn"],"sole_blocker":null},
+    {"schema_version":1,"setup_id":"short_bursts","layer":"L1","session_date":"2026-12-25","ticker":"STX","result":"FAIL","gates":{"weekly_d":{"passed":true,"values":{"weekly_d":48.307346}},"atr_pct":{"passed":true,"values":{"atr_pct":6.188218}},"stretch":{"passed":false,"values":{"path_a":false,"path_b":false,"below_ema21_pct":-5.370584,"peak_below_ema21_pct":4.469755,"effective_below_ema21_pct":4.469755,"ema_proximity_emas":[],"old_pass_new_fail_emas":["weekly_ema50","daily_ema50"]}},"daily_k":{"passed":false,"values":{"daily_k":65.162574}},"turn":{"passed":false,"values":{"daily_turn_type":"none","weekly_turn_type":"rise","turn_source":"weekly","rise_blocked_by_prior_up":false}},"weekly_macd":{"passed":true,"values":{"macd_hist_w1":-18.666737,"macd_hist_w2":-27.254296,"veto":false}}},"failed_gates":["stretch","daily_k","turn"],"sole_blocker":null}
   ]
 }
