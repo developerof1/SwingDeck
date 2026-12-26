@@ -64,6 +64,14 @@ def test_log_round_trip_skips_damaged_lines(tmp_path):
     assert sessions(contracts.read_records(path)) == ["2026-12-01", "2026-12-02"]
 
 
+def test_unicode_line_separators_inside_a_record_do_not_break_it(tmp_path):
+    path = str(tmp_path / "history.jsonl")
+    record = verdict("2026-12-01")
+    record["result"]["rationale"] = "first\u2028second\u2029third\u0085end"
+    contracts.append_record(path, record)
+    assert contracts.read_records(path) == [record]
+
+
 def test_user_data_documents_are_idempotent():
     record = verdict("2026-12-01")
     once = contracts.add_dismissal(contracts.empty_dismissals(), record["id"])

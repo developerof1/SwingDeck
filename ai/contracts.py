@@ -104,7 +104,7 @@ def read_records(path: str) -> list[dict]:
     """A missing file is an empty log; a damaged line is skipped, so one bad write cannot hide the rest."""
     try:
         with open(path, encoding="utf-8") as f:
-            lines = f.read().splitlines()
+            lines = f.read().split("\n")  # not splitlines(): model text may hold other line separators
     except FileNotFoundError:
         return []
     records = []
