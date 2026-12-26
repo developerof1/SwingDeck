@@ -1,0 +1,36 @@
+# SwingDeck AI: approved amendments
+
+Decisions that change `SwingDeck_AI_Master_SPEC.md`. Where the two disagree, this file wins.
+
+## Build and hosting
+- GitHub Actions, not Codespaces.
+- The pipeline is setup-agnostic: no pipeline code names a setup. A setup is active when it is listed in
+  `ai/config.yaml` and `ai/coaching/<id>/task.md` exists. Only Short Bursts is active.
+- One verdict per trading session while a name stays Primed. Pending names are all Primed rows in
+  `results/*.json` not yet reviewed for their `evaluated_session`, not only the current batch.
+
+## Model
+- Endpoint, model ID and the key's secret name are config (`ai/config.yaml`), for any OpenAI-compatible API.
+- The number of few-shot examples is config.
+- No live model call until a model passes a chart-judgment test (`live_calls` in the config) and the real
+  labeled examples are in (stub examples block live calls).
+
+## Failures
+- A failed screenshot or model call is retried in the next hourly run, up to 3 runs per name and session
+  (replaces "don't retry screenshots").
+- Failed attempts take none of the 3 verdict slots in the rolling window.
+
+## Output
+- Output format and `attention` rules are the text in spec A3, stored in `ai/coaching/output_format.md`. A setup
+  may override it with its own `output_format.md`.
+
+## Dashboard
+- The per-ticker flag is a 🔶 button beside the pin, not clickable ticker text (that would reload the page and
+  log the user out).
+- Badge and flyout follow the selected watchlist.
+- The note is required for thumbs down and optional for thumbs up. Feedback does not dismiss.
+- A full `ai/logs/history.jsonl` is kept (also in spec 2.4).
+
+## Write ownership
+- Actions writes `ai/logs/` on `main`. The app writes dismissals and feedback to the `user-data` branch
+  through `src/user_store.py`.
