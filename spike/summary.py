@@ -40,7 +40,7 @@ if __name__ == "__main__":
         for e in r.get("first_http_errors", []) + r.get("http_errors", []):
             codes[e] = codes.get(e, 0) + 1
         lines.append(f"{r['ticker']} {r['tf']} {'PASS' if not problems else 'FAIL ' + '; '.join(problems)}"
-                     f" {r['secs']}s http={r.get('status')}"
+                     f" bars={r.get('window', {}).get('bars')} {r['secs']}s http={r.get('status')}"
                      + (f" | RETRIED, first: {r['first_error'][:70]}".replace("\n", " ") if retried else ""))
     body = "%0A".join(lines)
     print(f"::notice title=spike first try {first_try}/{len(records)}, after retry {passed}/{len(records)}::{body}")

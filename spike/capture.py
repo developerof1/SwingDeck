@@ -8,6 +8,16 @@ TIMEFRAMES = {  # periodicity, interval, timeUnit
     "weekly": (1, "week", None), "daily": (1, "day", None),
     "4h": (4, 60, "minute"), "1h": (2, 30, "minute")}
 CANDLE_WIDTH = 8
+BARS = {"weekly": 104, "daily": 63, "4h": 126, "1h": 105}  # candles shown per timeframe
+ZOOM_JS = """bars => {
+    const stx = [...document.querySelectorAll('*')].find(e => e.stx && e.stx.chart).stx;
+    stx.setCandleWidth(stx.chart.width / bars, stx.chart);
+    stx.chart.scroll = bars;
+    stx.draw();
+    const seg = stx.chart.dataSegment.filter(Boolean);
+    const day = d => d.DT.toISOString().slice(0, 10);
+    return {bars: seg.length, total: stx.chart.dataSet.length, from: day(seg[0]), to: day(seg[seg.length - 1])};
+}"""
 MENU = {"weekly": "1 week", "daily": "1 day", "4h": "4 hours", "1h": "1 hour"}
 EXPECTED = {"weekly": [1, "week"], "daily": [1, "day"], "4h": [4, 60], "1h": [2, 30]}
 
@@ -88,6 +98,13 @@ def capture(browser, ticker, tf, out):
             .map(e => { const b = e.getBoundingClientRect(); return [e.tagName, (e.className||'').toString().slice(0,60), e.getAttribute('data-testid'), Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)] })
             .filter(a => a[5] > 500 && a[6] > 300)""")
         page.add_style_tag(content=".right-rail-button, .stx_chart_controls, .stx-zoom-in, .stx-zoom-out, .stx-btn-panel {display:none !important}")
+        if BARS:
+            page.evaluate(ZOOM_JS, BARS[tf])
+            page.wait_for_timeout(1500)
+            rec["window"] = page.evaluate(ZOOM_JS, BARS[tf])  # re-read after Yahoo has redrawn
+            want = min(BARS[tf], rec["window"]["total"])  # a recent listing has fewer candles than the window
+            if rec["window"]["bars"] != want:
+                raise RuntimeError(f"window shows {rec['window']['bars']} candles, wanted {want}")
         page.mouse.move(0, 0)
         page.wait_for_timeout(300)
         chart = page.locator("div.chartContainer")
