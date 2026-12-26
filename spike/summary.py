@@ -31,12 +31,19 @@ def check(r, out):
 if __name__ == "__main__":
     out, path = sys.argv[1], sys.argv[2]
     records = [json.loads(line) for line in open(path, encoding="utf-8")]
-    lines, passed = [], 0
+    lines, passed, first_try, codes = [], 0, 0, {}
     for r in records:
         problems = check(r, out)
         passed += not problems
+        retried = "first_error" in r
+        first_try += not problems and not retried
+        for e in r.get("first_http_errors", []) + r.get("http_errors", []):
+            codes[e] = codes.get(e, 0) + 1
         lines.append(f"{r['ticker']} {r['tf']} {'PASS' if not problems else 'FAIL ' + '; '.join(problems)}"
-                     f" {r['secs']}s http={r.get('status')} blocked={len(r.get('blocked', []))}")
+                     f" {r['secs']}s http={r.get('status')}"
+                     + (f" | RETRIED, first: {r['first_error'][:70]}".replace("\n", " ") if retried else ""))
     body = "%0A".join(lines)
-    print(f"::notice title=spike {passed}/{len(records)} passed::{body}")
+    print(f"::notice title=spike first try {first_try}/{len(records)}, after retry {passed}/{len(records)}::{body}")
+    top = sorted(codes.items(), key=lambda kv: -kv[1])[:12]
+    print("::notice title=yahoo http errors::" + ("%0A".join(f"{n}x {e}" for e, n in top) or "none"))
     sys.exit(0 if passed == len(records) == 20 else 1)

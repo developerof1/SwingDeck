@@ -56,6 +56,9 @@ def capture(browser, ticker, tf, out):
         ctx.add_init_script(f"if (location.hostname==='finance.yahoo.com') localStorage.setItem('myChartLayout', {value});")
         page = ctx.new_page()
         statuses = []
+        errors = []
+        page.on("response", lambda r: errors.append(f"{r.status} {r.url.split('?')[0][8:90]}")
+                if r.status >= 400 and "yahoo" in r.url.split("/")[2] else None)
         page.on("response", lambda r: statuses.append((r.status, r.url)) if r.status in (401, 403, 429) and "yahoo" in r.url else None)
         r = page.goto(f"https://finance.yahoo.com/chart/{ticker}", wait_until="domcontentloaded", timeout=60000)
         rec["status"] = r.status
@@ -106,7 +109,12 @@ def capture(browser, ticker, tf, out):
         rec["ok"] = True
     except Exception as e:
         rec["error"] = str(e)[:300]
+        try:
+            page.screenshot(path=os.path.join(out, f"{ticker}_{tf}_fail.png"))
+        except Exception:
+            pass
     finally:
+        rec["http_errors"] = errors[:8]
         ctx.close()
     rec["secs"] = round(time.time() - t, 1)
     return rec
@@ -119,5 +127,14 @@ if __name__ == "__main__":
         browser = p.chromium.launch(headless=True)
         for ticker in tickers:
             for tf in tfs:
-                print(json.dumps(capture(browser, ticker, tf, out), ensure_ascii=True), flush=True)
+                rec = capture(browser, ticker, tf, out)
+                if not rec["ok"]:  # one retry in a fresh browser; the first outcome stays on the record
+                    first = rec
+                    time.sleep(20)
+                    fresh = p.chromium.launch(headless=True)
+                    rec = capture(fresh, ticker, tf, out)
+                    fresh.close()
+                    rec["first_error"] = first.get("error", "")[:120]
+                    rec["first_http_errors"] = first.get("http_errors", [])
+                print(json.dumps(rec, ensure_ascii=True), flush=True)
         browser.close()
