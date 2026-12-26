@@ -18,7 +18,7 @@ import pandas as pd
 import requests
 import streamlit as st
 
-from src import pins, user_store
+from src import ai_reviews, pins, user_store
 from src.setups import list_setups
 from src.setups.base import Setup
 from src.status_groups import GROUP_DEVELOPING, GROUP_OTHER, GROUP_PRIMED, GROUP_UNKNOWN, normalize_group
@@ -698,7 +698,9 @@ def _toggle_setup_open(open_key: str) -> None:
     st.session_state[open_key] = not st.session_state.get(open_key, False)
 
 
-def render_setup_accordion(setup: Setup, setup_data: dict, watchlist_id: str, stale_tickers: set[str]) -> None:
+def render_setup_accordion(
+    setup: Setup, setup_data: dict, watchlist_id: str, stale_tickers: set[str], ai: ai_reviews.SetupReviews
+) -> None:
     """One setup's whole section for the active watchlist - header shows live counts even
     while collapsed (so scanning the page tells you what's cooking across every setup without
     opening anything), and auto-expands only if it actually has something to look at. Adding a
@@ -729,6 +731,8 @@ def render_setup_accordion(setup: Setup, setup_data: dict, watchlist_id: str, st
     chevron_class = "sd-setup-chevron sd-setup-chevron-open" if is_open else "sd-setup-chevron"
     # A closed header has no body under it, so it drops its bottom margin and the next accordion sits right below.
     header_class = "sd-setup-header" if is_open else "sd-setup-header sd-setup-header-closed"
+    if ai.with_entries:
+        header_class += " sd-setup-header-ai"  # room for the AI badge
     with st.container(key=f"sd_setup_header_{watchlist_id}_{setup.id}"):
         st.html(
             f'<div class="{header_class}">'
@@ -753,6 +757,8 @@ def render_setup_accordion(setup: Setup, setup_data: dict, watchlist_id: str, st
             on_click=_toggle_setup_open,
             args=(open_key,),
         )
+        if ai.with_entries:  # after the toggle, so it layers above it
+            ai_reviews.badge_button(ai, f"{watchlist_id}_{setup.id}", is_open)
 
     if not is_open:
         return
@@ -762,9 +768,9 @@ def render_setup_accordion(setup: Setup, setup_data: dict, watchlist_id: str, st
     if note:
         st.html(f'<div class="sd-setup-note">{note}</div>')
 
-    render_section("Primed", primed_rows, "No primed stocks in this scan.", setup, stale_tickers)
+    render_section("Primed", primed_rows, "No primed stocks in this scan.", setup, stale_tickers, ai)
     render_section(
-        "Developing", developing_rows, "No developing stocks in this scan.", setup, stale_tickers, spaced=True
+        "Developing", developing_rows, "No developing stocks in this scan.", setup, stale_tickers, ai, spaced=True
     )
 
     st.markdown('<div class="sd-toggle-spacer"></div>', unsafe_allow_html=True)
@@ -776,7 +782,7 @@ def render_setup_accordion(setup: Setup, setup_data: dict, watchlist_id: str, st
             st.caption("Nothing in Other monitored.")
         else:
             for result in other_rows:
-                render_row(result, setup, stale_tickers)
+                render_row(result, setup, stale_tickers, ai)
 
     if errors:
         if st.toggle(f"Couldn't fetch {len(errors)} ticker(s)", key=f"sd_errors_{watchlist_id}_{setup.id}"):
@@ -885,7 +891,7 @@ def row_html_for(result: dict, setup: Setup, is_stale: bool) -> str:
     )
 
 
-def render_row(result: dict, setup: Setup, stale_tickers: set[str]) -> None:
+def render_row(result: dict, setup: Setup, stale_tickers: set[str], ai: ai_reviews.SetupReviews) -> None:
     group = normalize_group(result.get("ui_group", GROUP_UNKNOWN))
     row_html = row_html_for(result, setup, result["ticker"] in stale_tickers)
 
@@ -894,6 +900,8 @@ def render_row(result: dict, setup: Setup, stale_tickers: set[str]) -> None:
     # from its wall tile, not from its row.
     pins_doc = st.session_state.get(PINS_KEY)
     show_pin = pins_doc is not None and group in PINNABLE_GROUPS
+    ticker = result["ticker"]
+    show_flag = ticker in ai.with_entries  # any group, so Monitored rows keep their AI history
 
     with st.container(border=True):
         # st.html(), not st.markdown() - renders raw HTML with none of
@@ -901,12 +909,19 @@ def render_row(result: dict, setup: Setup, stale_tickers: set[str]) -> None:
         # !important overrides against that wrapping still wasn't enough, so
         # this sidesteps the fight entirely instead of guessing at Streamlit's
         # internal stylesheet a third time.
-        if show_pin:
-            html_col, button_col = st.columns([24, 1], vertical_alignment="center")
+        if show_pin or ai.with_entries:
+            # While the setup has AI entries every row keeps room for the flag (left of the pin), so the status
+            # dots and badges stay in line whether or not a row has one.
+            widths = [23, 1, 1] if ai.with_entries and pins_doc is not None else [24, 1]
+            html_col, *button_cols = st.columns(widths, vertical_alignment="center")
             with html_col:
                 st.html(row_html)
-            with button_col:
-                pin_button(setup, result["ticker"], group, pins.is_pinned(pins_doc, setup.id, result["ticker"]), "row")
+            if show_flag:
+                with button_cols[0]:
+                    ai_reviews.flag_button(ai, ticker)
+            if show_pin:
+                with button_cols[-1]:
+                    pin_button(setup, ticker, group, pins.is_pinned(pins_doc, setup.id, ticker), "row")
         else:
             st.html(row_html)
 
@@ -984,7 +999,13 @@ def render_pinned_wall(pins_doc: dict, setups_doc: dict, watchlist_tickers: set[
 
 
 def render_section(
-    title: str, rows: list[dict], empty_message: str, setup: Setup, stale_tickers: set[str], spaced: bool = False
+    title: str,
+    rows: list[dict],
+    empty_message: str,
+    setup: Setup,
+    stale_tickers: set[str],
+    ai: ai_reviews.SetupReviews,
+    spaced: bool = False,
 ) -> None:
     """`spaced=True` adds extra top margin before the header - used for a
     second section (e.g. Developing) directly following another section's
@@ -995,14 +1016,14 @@ def render_section(
         st.caption(empty_message)
         return
     for result in rows:
-        render_row(result, setup, stale_tickers)
+        render_row(result, setup, stale_tickers, ai)
 
 
 def main() -> None:
     if not check_password():
         st.stop()
 
-    st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
+    st.markdown(CUSTOM_CSS + ai_reviews.CSS, unsafe_allow_html=True)
 
     ensure_pins_loaded()
     pin_error = st.session_state.pop(PIN_ERROR_KEY, None)
@@ -1040,13 +1061,23 @@ def main() -> None:
     elif st.session_state.get(PINS_LOAD_ERROR_KEY):
         st.caption(f"Pins unavailable: {st.session_state[PINS_LOAD_ERROR_KEY]}")
 
+    reviews = ai_reviews.load(REPO_ROOT, watchlist_tickers, get_user_store)
+    if reviews.error:
+        st.caption(f"AI reviews unavailable: {reviews.error}")
+
     st.divider()
     previous_collapsed = False
     for setup in list_setups():
         # "tight" = the setup above is collapsed, so this block hugs it (see .sd-setup-header-closed CSS).
         block_key = f"sd_setup_block_{'tight_' if previous_collapsed else ''}{setup.id}"
         with st.container(key=block_key):
-            render_setup_accordion(setup, setups_doc.get(setup.id, {}), selected_watchlist_id, pending_tickers)
+            render_setup_accordion(
+                setup,
+                setups_doc.get(setup.id, {}),
+                selected_watchlist_id,
+                pending_tickers,
+                reviews.for_setup(setup.id, setup.label),
+            )
         previous_collapsed = not st.session_state.get(f"setup_open_{selected_watchlist_id}_{setup.id}", False)
 
 
