@@ -1,0 +1,5 @@
+# AI chart review job only (ai/). The dashboard does not install these.
+# The browser is installed separately: python -m playwright install --with-deps chromium
+playwright>=1.48
+pyyaml>=6.0
+requests>=2.32
