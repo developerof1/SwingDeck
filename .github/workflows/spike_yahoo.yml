@@ -1,0 +1,39 @@
+name: Spike - Yahoo chart capture (throwaway)
+
+on:
+  push:
+    branches: [spike/yahoo-charts]
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Playwright
+        run: |
+          pip install playwright
+          playwright install --with-deps chromium
+      - name: Capture
+        run: python spike/capture.py shots NVDA,ASO,ADM,AFRM,SKHY | tee captures.jsonl
+      - name: Summarize
+        if: always()
+        run: python spike/summary.py shots captures.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: spike-shots-${{ matrix.runner }}
+          path: |
+            shots/*.png
+            captures.jsonl
+          retention-days: 3
