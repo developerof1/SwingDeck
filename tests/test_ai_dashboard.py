@@ -264,7 +264,8 @@ def test_dismiss_saves_and_the_badge_and_flag_follow(folder, store):
     write_log(folder, FLAGGED)
     at = run_app(folder)
     ok(badge(at).click().run())
-    ok(at.button(key=f"sd_ai_dismiss_{FLAGGED['id']}").click().run())  # the rerun is the dialog closing
+    ok(at.button(key=f"sd_ai_dismiss_{FLAGGED['id']}").click().run())
+    ok(at.run())  # closing the dialog reruns the whole page (on_dismiss); AppTest has no close to click
 
     assert dismissed(store) == [FLAGGED["id"]]
     assert store.writes[-1][1] == f"[user-data] dismiss AI verdict {PRIMED} ({SB})"
