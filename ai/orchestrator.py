@@ -176,10 +176,19 @@ def load_dismissed(root: str = ROOT) -> set[str]:
         return set()
 
 
+def _asked_ticker(request: dict) -> str:
+    before, after = inference.TICKER_ASK.split("{ticker}")
+    for part in request["messages"][-1]["content"]:
+        text = part.get("text", "")
+        if text.startswith(before) and text.endswith(after):
+            return text[len(before):len(text) - len(after)]
+    raise ValueError("the request names no ticker")
+
+
 def fake_post(url: str, **kwargs):
-    """Stands in for the model in a dry run: a fixed, valid NO."""
+    """Stands in for the model in a dry run: a fixed, valid NO for whichever ticker was asked about."""
     result = {
-        "ticker": "DRYRUN", "verdict": "NO", "confidence": "low", "attention": False,
+        "ticker": _asked_ticker(kwargs["json"]), "verdict": "NO", "confidence": "low", "attention": False,
         "turn_stage": "oversold_no_decel",
         "exhaustion_signals": {
             "volume": "no change", "candle_structure": "dry run", "range": "stable", "macd": "flattening",
