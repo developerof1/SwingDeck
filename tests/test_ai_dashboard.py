@@ -367,7 +367,7 @@ def _flyout_script(root: str, tickers: list):
         return user_store.UserStore(user_store.TEST_BACKEND)
 
     reviews = ai_reviews.load(root, set(tickers), get_store)
-    ai_reviews.render_flyout(reviews.records, "Short Bursts", None, get_store)
+    ai_reviews.render_flyout(reviews.records, None, get_store)
 
 
 @pytest.fixture

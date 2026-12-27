@@ -33,7 +33,8 @@ PANEL_COUNT_KEY = "ai_feedback_panel_count"
 MESSAGE_KEY = "ai_message"  # (slot, kind, text): the outcome of the last action, shown under its entry
 
 TAB_QUEUE, TAB_ALL = "Review Queue", "All Verdicts"
-FLAG = "\U0001f536"
+FLAG = "**AI**"  # the indicator on the header badge and the rows; CSS below draws it wide and heavy
+CLOSE_KEY = "sd_ai_panel_close"
 THUMBS = {"up": "\U0001f44d", "down": "\U0001f44e"}
 ERROR_LINES = {
     contracts.ERROR_SCREENSHOT: "Review failed: the charts could not be captured.",
@@ -107,6 +108,16 @@ div[class*="st-key-sd_ai_badge_"] button:hover {
         min-width: 2.1rem !important;
     }
 }
+/* The "AI" indicator itself (the bold part of a badge or flag label): wide, heavy and amber, about the
+   size of an icon. */
+div[class*="st-key-sd_ai_badge_"] button strong,
+div[class*="st-key-sd_aiflag_"] button strong {
+    font-family: "Arial Black", "Segoe UI Black", "Helvetica Neue", sans-serif;
+    font-weight: 900;
+    font-size: 0.95rem;
+    letter-spacing: 0.08em;
+    color: #f59e0b;
+}
 /* Row flag: quiet until the name is in the review queue, then boxed in amber. Outside the row's HTML, so a
    dimmed (stale) row never dims it. */
 div[class*="st-key-sd_aiflag_"] button {
@@ -131,6 +142,27 @@ div[class*="st-key-sd_aiflag_on_"] button {
         > div[data-testid="stColumn"]:not(:first-child):not(:has(button)) {
         display: none;
     }
+}
+/* The side panel, recognised by its own Close button (the Settings dialog keeps its X). Close sits at the
+   top right, on the title's line, in place of the X, and the title is the size of the setup's header. */
+[role="dialog"]:has(div[class*="st-key-sd_ai_panel_close"]) button[aria-label="Close"] {
+    display: none;
+}
+[role="dialog"]:has(div[class*="st-key-sd_ai_panel_close"]) h2 {
+    font-size: 28px;
+    padding-right: 6rem;  /* a long title wraps before it reaches Close */
+}
+@media (max-width: 640px) {
+    [role="dialog"]:has(div[class*="st-key-sd_ai_panel_close"]) h2 {
+        font-size: 20px;
+    }
+}
+[role="dialog"] div[class*="st-key-sd_ai_panel_close"] {
+    position: absolute;
+    top: 1.35rem;
+    right: 1.5rem;
+    width: auto !important;
+    z-index: 3;
 }
 .sd-ai-head {
     font-size: 1rem;
@@ -276,20 +308,22 @@ def flag_button(reviews: SetupReviews, ticker: str) -> None:
 def _open_flyout(reviews: SetupReviews, ticker: str | None) -> None:
     st.session_state.pop(PANEL_KEY, None)  # a panel left open last time is discarded, like its Close button
     st.session_state.pop(MESSAGE_KEY, None)
-    _flyout(reviews.records, reviews.label, ticker, reviews.get_store)
+    # Built per click because the title names the setup. on_dismiss="rerun": actions inside the panel rerun
+    # only the panel, so the whole page is rerun when it closes to bring the badge and the flags up to date.
+    panel = st.dialog(f"{reviews.label} - AI Review", width="medium", position="left", on_dismiss="rerun")
+    panel(_flyout)(reviews.records, ticker, reviews.get_store)
 
 
 # --- the flyout -------------------------------------------------------------------------------
 
 
-# on_dismiss="rerun": dismissing inside the dialog reruns only the dialog, so the whole page is rerun when
-# it closes to bring the header badge and the row flags up to date.
-@st.dialog("AI Review", width="medium", on_dismiss="rerun")
-def _flyout(records: list[dict], label: str, ticker: str | None, get_store: StoreFactory) -> None:
-    render_flyout(records, label, ticker, get_store)
+def _flyout(records: list[dict], ticker: str | None, get_store: StoreFactory) -> None:
+    if st.button("Close", key=CLOSE_KEY):
+        st.rerun()  # the whole page, which leaves the panel closed and the counts current
+    render_flyout(records, ticker, get_store)
 
 
-def render_flyout(records: list[dict], label: str, ticker: str | None, get_store: StoreFactory) -> None:
+def render_flyout(records: list[dict], ticker: str | None, get_store: StoreFactory) -> None:
     """The flyout's body. Reads dismissals from the session on every run, so a dismiss shows at once."""
     dismissed = _dismissed()
     entries = contracts.rolling_window(records, dismissed)
@@ -299,7 +333,6 @@ def render_flyout(records: list[dict], label: str, ticker: str | None, get_store
     queue = [r for r in entries if contracts.in_review_queue(r, dismissed)]
 
     writable = st.session_state.get(DISMISSALS_KEY) is not None
-    st.caption(label if ticker is None else f"{label} · {ticker}")
     if not writable:
         why = st.session_state.get(DISMISSALS_ERROR_KEY) or "no user store."
         st.caption(f"Read-only, dismiss and feedback are off: {why}")
@@ -381,12 +414,10 @@ def _render_panel(record: dict, panel: dict, get_store: StoreFactory) -> None:
         with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
             required = "required" if direction == "down" else "optional"
             st.markdown(f"{THUMBS[direction]} Note ({required})", width="content")
-            st.form_submit_button(
-                "Close", key=f"sd_ai_close_{nonce}", icon=":material/close:", type="tertiary", on_click=_close_panel
-            )
+            st.form_submit_button("Close", key=f"sd_ai_close_{nonce}", on_click=_close_panel)
         st.text_area("Note", key=note_key, label_visibility="collapsed")
         st.form_submit_button(
-            "Submit",
+            "Save",
             key=f"sd_ai_submit_{nonce}",
             type="primary",
             on_click=_submit,

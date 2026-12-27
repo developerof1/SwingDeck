@@ -25,8 +25,11 @@ Decisions that change `SwingDeck_AI_Master_SPEC.md`. Where the two disagree, thi
   may override it with its own `output_format.md`.
 
 ## Dashboard
-- The per-ticker flag is a 🔶 button beside the pin, not clickable ticker text (that would reload the page and
-  log the user out).
+- The indicator is the word **AI** (wide, bold), not 🔶: the header badge reads `AI 2`, a row's button reads `AI`.
+  It sits beside the pin; the ticker text is not clickable (that would reload the page and log the user out).
+- The flyout is a panel that slides out from the left, not a centred pop-up. Its title is
+  `<Setup> - AI Review`, with a Close button at the top in place of the X.
+- The feedback panel's commit button is labelled Save.
 - Badge and flyout follow the selected watchlist.
 - The note is required for thumbs down and optional for thumbs up. Feedback does not dismiss.
 - A full `ai/logs/history.jsonl` is kept (also in spec 2.4).
