@@ -158,7 +158,7 @@ div[class*="st-key-sd_aiflag_on_"] button {
 [data-testid="stDialog"] > div:has(div[class*="st-key-sd_ai_panel_close"]) > [role="dialog"] {
     width: 100% !important;
 }
-/* Save: white with dark text. Close (the panel's and the note's): red with white text. */
+/* Save: white with dark text. Close (the panel's) and X (the note's): red with white text. */
 [role="dialog"] div[class*="st-key-sd_ai_submit_"] button {
     background: #ffffff !important;
     border-color: #ffffff !important;
@@ -199,6 +199,10 @@ div[class*="st-key-sd_aiflag_on_"] button {
     z-index: 3;
 }
 .sd-ai-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 0.75rem;
     font-size: 1rem;
     font-weight: 600;
     color: #fafafa;
@@ -208,6 +212,12 @@ div[class*="st-key-sd_aiflag_on_"] button {
 }
 .sd-ai-no {
     color: #f87171;
+}
+.sd-ai-model {
+    margin-left: auto;  /* right edge, also when it wraps onto its own line */
+    font-size: 0.75rem;
+    font-weight: 400;
+    opacity: 0.55;
 }
 .sd-ai-text {
     color: rgba(250, 250, 250, 0.8);
@@ -346,7 +356,7 @@ def flag_button(reviews: SetupReviews, ticker: str) -> None:
 
 
 def _open_flyout(reviews: SetupReviews, ticker: str | None) -> None:
-    st.session_state.pop(PANEL_KEY, None)  # a panel left open last time is discarded, like its Close button
+    st.session_state.pop(PANEL_KEY, None)  # a panel left open last time is discarded, like its X button
     st.session_state.pop(MESSAGE_KEY, None)
     # Built per click because the title names the setup. on_dismiss="rerun": actions inside the panel rerun
     # only the panel, so the whole page is rerun when it closes to bring the badge and the flags up to date.
@@ -401,6 +411,7 @@ def _short_date(session: str) -> str:
 
 def _entry_html(record: dict) -> str:
     head = [html.escape(record["ticker"]), html.escape(_short_date(record["session"]))]
+    model_tag = ""
     if record["kind"] == contracts.KIND_ERROR:
         error = record.get("error")
         reason = error.get("reason") if isinstance(error, dict) else None
@@ -412,11 +423,14 @@ def _entry_html(record: dict) -> str:
             head.append(f'<span class="sd-ai-{verdict.lower()}">{verdict}</span>')
         else:
             head.append("?")
+        model = record.get("model")
+        if isinstance(model, str) and model:
+            model_tag = f'<span class="sd-ai-model">{html.escape(model)}</span>'
         rationale = record["result"].get("rationale")
         text = rationale if isinstance(rationale, str) else ""
         text_class = "sd-ai-text"
     return (
-        f'<div class="sd-ai-head">{" · ".join(head)}</div>'
+        f'<div class="sd-ai-head"><span>{" · ".join(head)}</span>{model_tag}</div>'
         f'<div class="{text_class}">{html.escape(text)}</div>'
     )
 
@@ -457,7 +471,7 @@ def _render_panel(record: dict, panel: dict, get_store: StoreFactory) -> None:
         with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
             required = "required" if direction == "down" else "optional"
             st.markdown(f"{THUMBS[direction]} Note ({required})", width="content")
-            st.form_submit_button("Close", key=f"sd_ai_close_{nonce}", on_click=_close_panel)
+            st.form_submit_button("X", key=f"sd_ai_close_{nonce}", on_click=_close_panel)
         st.text_area("Note", key=note_key, label_visibility="collapsed")
         st.form_submit_button(
             "Save",

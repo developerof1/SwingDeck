@@ -240,6 +240,19 @@ def test_queue_holds_flagged_verdicts_and_all_verdicts_holds_everything_newest_f
     assert not any("STRUCTURED-FIELD" in h or "DETAIL-TEXT" in h for h in queue + everything)
 
 
+def test_entry_header_names_the_model_that_gave_the_verdict():
+    result = {"ticker": PRIMED, "verdict": "NO", "rationale": "text"}
+    record = {"ticker": PRIMED, "session": "2026-12-05", "kind": contracts.KIND_VERDICT, "result": result}
+    head = ai_reviews._entry_html({**record, "model": "claude-haiku-5-5"})
+    assert '<span class="sd-ai-model">claude-haiku-5-5</span></div>' in head
+    escaped = ai_reviews._entry_html({**record, "model": "<img src=x>"})
+    assert "<img" not in escaped and "&lt;img src=x&gt;" in escaped
+    for missing in (record, {**record, "model": None}, {**record, "model": ""}):
+        assert "sd-ai-model" not in ai_reviews._entry_html(missing)
+    failed = {**record, "kind": contracts.KIND_ERROR, "model": "gemma-4-31b-it", "error": {}}
+    assert "sd-ai-model" not in ai_reviews._entry_html(failed)
+
+
 def test_only_verdicts_get_thumbs_and_only_the_queue_gets_dismiss(folder, store):
     write_log(folder, FAILED, FLAGGED)
     at = run_app(folder)
@@ -421,6 +434,7 @@ def test_thumbs_down_needs_a_note(flyout, store):
 def test_close_discards_the_note(flyout, store):
     thumb(flyout, "down")
     flyout.text_area[0].input("half a thought")
+    assert flyout.button(key=keys(flyout, "sd_ai_close_")[0]).label == "X"
     press(flyout, "close")
     assert len(flyout.text_area) == 0 and store.writes == []
     thumb(flyout, "down")

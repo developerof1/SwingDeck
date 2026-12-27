@@ -30,8 +30,9 @@ Decisions that change `SwingDeck_AI_Master_SPEC.md`. Where the two disagree, thi
 - The flyout is a panel that slides out from the right, not a centred pop-up, 75% of Streamlit's medium width
   (and at most 75% of a narrow screen). Its title is `<Setup> - AI Review`, with a Close button at the top in
   place of the X.
-- The feedback panel's commit button is labelled Save: white with dark text. Close buttons are red with white text.
-- In the flyout, YES is green and NO is red.
+- The feedback panel's commit button is labelled Save: white with dark text. The note's own close button is an X; it and the panel's Close are red with white text.
+- In the flyout, YES is green and NO is red. Each verdict's header line also names the model that gave it,
+  small and muted at the right, just above the narrative (failed reviews show none).
 - Rows carry no status dot. The Primed, Developing and Other monitored headings carry it instead (all setups).
 - Badge and flyout follow the selected watchlist.
 - The note is required for thumbs down and optional for thumbs up. Feedback does not dismiss.
