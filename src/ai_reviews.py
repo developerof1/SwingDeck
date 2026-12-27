@@ -118,6 +118,13 @@ div[class*="st-key-sd_aiflag_"] button strong {
     letter-spacing: 0.08em;
     color: #f59e0b;
 }
+/* The header badge's count is set in the same face and size as "AI", so the two sit on one line. */
+div[class*="st-key-sd_ai_badge_"] button p {
+    font-family: "Arial Black", "Segoe UI Black", "Helvetica Neue", sans-serif;
+    font-weight: 900;
+    font-size: 0.95rem;
+    line-height: 1.4;
+}
 /* Row flag: quiet until the name is in the review queue, then boxed in amber. Outside the row's HTML, so a
    dimmed (stale) row never dims it. */
 div[class*="st-key-sd_aiflag_"] button {
@@ -142,6 +149,33 @@ div[class*="st-key-sd_aiflag_on_"] button {
         > div[data-testid="stColumn"]:not(:first-child):not(:has(button)) {
         display: none;
     }
+}
+/* The side panel: three quarters of Streamlit's medium width, and never more than three quarters of a
+   narrow screen. */
+[data-testid="stDialog"] > div:has(div[class*="st-key-sd_ai_panel_close"]) {
+    width: min(35.25rem, 75vw) !important;
+}
+[data-testid="stDialog"] > div:has(div[class*="st-key-sd_ai_panel_close"]) > [role="dialog"] {
+    width: 100% !important;
+}
+/* Save: white with dark text. Close (the panel's and the note's): red with white text. */
+[role="dialog"] div[class*="st-key-sd_ai_submit_"] button {
+    background: #ffffff !important;
+    border-color: #ffffff !important;
+    color: #0e1117 !important;
+}
+[role="dialog"] div[class*="st-key-sd_ai_close_"] button,
+[role="dialog"] div[class*="st-key-sd_ai_panel_close"] button {
+    background: #dc2626 !important;
+    border-color: #dc2626 !important;
+    color: #ffffff !important;
+}
+[role="dialog"] div[class*="st-key-sd_ai_submit_"] button:hover {
+    background: #e2e8f0 !important;
+}
+[role="dialog"] div[class*="st-key-sd_ai_close_"] button:hover,
+[role="dialog"] div[class*="st-key-sd_ai_panel_close"] button:hover {
+    background: #b91c1c !important;
 }
 /* The side panel, recognised by its own Close button (the Settings dialog keeps its X). Close sits at the
    top right, on the title's line, in place of the X, and the title is the size of the setup's header. */
@@ -168,6 +202,12 @@ div[class*="st-key-sd_aiflag_on_"] button {
     font-size: 1rem;
     font-weight: 600;
     color: #fafafa;
+}
+.sd-ai-yes {
+    color: #4ade80;
+}
+.sd-ai-no {
+    color: #f87171;
 }
 .sd-ai-text {
     color: rgba(250, 250, 250, 0.8);
@@ -310,7 +350,7 @@ def _open_flyout(reviews: SetupReviews, ticker: str | None) -> None:
     st.session_state.pop(MESSAGE_KEY, None)
     # Built per click because the title names the setup. on_dismiss="rerun": actions inside the panel rerun
     # only the panel, so the whole page is rerun when it closes to bring the badge and the flags up to date.
-    panel = st.dialog(f"{reviews.label} - AI Review", width="medium", position="left", on_dismiss="rerun")
+    panel = st.dialog(f"{reviews.label} - AI Review", width="medium", position="right", on_dismiss="rerun")
     panel(_flyout)(reviews.records, ticker, reviews.get_store)
 
 
@@ -360,7 +400,7 @@ def _short_date(session: str) -> str:
 
 
 def _entry_html(record: dict) -> str:
-    head = [record["ticker"], _short_date(record["session"])]
+    head = [html.escape(record["ticker"]), html.escape(_short_date(record["session"]))]
     if record["kind"] == contracts.KIND_ERROR:
         error = record.get("error")
         reason = error.get("reason") if isinstance(error, dict) else None
@@ -368,12 +408,15 @@ def _entry_html(record: dict) -> str:
         text_class = "sd-ai-text sd-ai-failed"
     else:
         verdict = record["result"].get("verdict")
-        head.append(verdict if verdict in contracts.VERDICTS else "?")
+        if verdict in contracts.VERDICTS:
+            head.append(f'<span class="sd-ai-{verdict.lower()}">{verdict}</span>')
+        else:
+            head.append("?")
         rationale = record["result"].get("rationale")
         text = rationale if isinstance(rationale, str) else ""
         text_class = "sd-ai-text"
     return (
-        f'<div class="sd-ai-head">{html.escape(" · ".join(head))}</div>'
+        f'<div class="sd-ai-head">{" · ".join(head)}</div>'
         f'<div class="{text_class}">{html.escape(text)}</div>'
     )
 

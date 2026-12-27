@@ -27,9 +27,12 @@ Decisions that change `SwingDeck_AI_Master_SPEC.md`. Where the two disagree, thi
 ## Dashboard
 - The indicator is the word **AI** (wide, bold), not 🔶: the header badge reads `AI 2`, a row's button reads `AI`.
   It sits beside the pin; the ticker text is not clickable (that would reload the page and log the user out).
-- The flyout is a panel that slides out from the left, not a centred pop-up. Its title is
-  `<Setup> - AI Review`, with a Close button at the top in place of the X.
-- The feedback panel's commit button is labelled Save.
+- The flyout is a panel that slides out from the right, not a centred pop-up, 75% of Streamlit's medium width
+  (and at most 75% of a narrow screen). Its title is `<Setup> - AI Review`, with a Close button at the top in
+  place of the X.
+- The feedback panel's commit button is labelled Save: white with dark text. Close buttons are red with white text.
+- In the flyout, YES is green and NO is red.
+- Rows carry no status dot. The Primed, Developing and Other monitored headings carry it instead (all setups).
 - Badge and flyout follow the selected watchlist.
 - The note is required for thumbs down and optional for thumbs up. Feedback does not dismiss.
 - A full `ai/logs/history.jsonl` is kept (also in spec 2.4).

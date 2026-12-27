@@ -225,10 +225,6 @@ div[data-testid="stMarkdownContainer"] .sd-row {
     flex: 1 1 auto;
     min-width: 0;
 }
-.sd-dot {
-    font-size: 0.75rem;
-    flex-shrink: 0;
-}
 .sd-section-header {
     font-size: 1rem;
     margin-bottom: 0.5rem;
@@ -768,16 +764,17 @@ def render_setup_accordion(
     if note:
         st.html(f'<div class="sd-setup-note">{note}</div>')
 
-    render_section("Primed", primed_rows, "No primed stocks in this scan.", setup, stale_tickers, ai)
+    render_section(GROUP_PRIMED, primed_rows, "No primed stocks in this scan.", setup, stale_tickers, ai)
     render_section(
-        "Developing", developing_rows, "No developing stocks in this scan.", setup, stale_tickers, ai, spaced=True
+        GROUP_DEVELOPING, developing_rows, "No developing stocks in this scan.", setup, stale_tickers, ai, spaced=True
     )
 
     st.markdown('<div class="sd-toggle-spacer"></div>', unsafe_allow_html=True)
 
     # A plain disclosure, not a nested st.expander - Streamlit doesn't allow expanders
     # inside expanders, and (now) doesn't allow one inside this hand-rolled accordion either.
-    if st.toggle(f"Other monitored ({len(other_rows)})", key=f"sd_other_{watchlist_id}_{setup.id}"):
+    other_label = f"{DOT_NEUTRAL} Other monitored ({len(other_rows)})"
+    if st.toggle(other_label, key=f"sd_other_{watchlist_id}_{setup.id}"):
         if not other_rows:
             st.caption("Nothing in Other monitored.")
         else:
@@ -882,7 +879,6 @@ def row_html_for(result: dict, setup: Setup, is_stale: bool) -> str:
         "</div>"
         '<div class="sd-row-status">'
         f"{parts['badges']}"
-        f'<div class="sd-dot">{parts["dot"]}</div>'
         "</div>"
         "</div>"
         f"{parts['reason']}"
@@ -999,7 +995,7 @@ def render_pinned_wall(pins_doc: dict, setups_doc: dict, watchlist_tickers: set[
 
 
 def render_section(
-    title: str,
+    group: str,
     rows: list[dict],
     empty_message: str,
     setup: Setup,
@@ -1007,11 +1003,12 @@ def render_section(
     ai: ai_reviews.SetupReviews,
     spaced: bool = False,
 ) -> None:
-    """`spaced=True` adds extra top margin before the header - used for a
+    """The heading carries the group's dot, so its rows don't repeat it. `spaced=True` adds extra top margin before the header - used for a
     second section (e.g. Developing) directly following another section's
     rows, so it doesn't read as cramped against the last row above it."""
     css_class = "sd-section-header sd-section-spaced" if spaced else "sd-section-header"
-    st.markdown(f'<div class="{css_class}"><strong>{title} ({len(rows)})</strong></div>', unsafe_allow_html=True)
+    heading = f"{GROUP_DOT[group]} {GROUP_NAME[group]} ({len(rows)})"
+    st.markdown(f'<div class="{css_class}"><strong>{heading}</strong></div>', unsafe_allow_html=True)
     if not rows:
         st.caption(empty_message)
         return

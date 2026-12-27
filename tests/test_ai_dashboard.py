@@ -231,12 +231,12 @@ def test_queue_holds_flagged_verdicts_and_all_verdicts_holds_everything_newest_f
     ok(badge(at).click().run())
 
     queue = tab_text(at, ai_reviews.TAB_QUEUE)
-    assert len(queue) == 1 and f"{PRIMED} · 12/5 · YES" in queue[0]
+    assert len(queue) == 1 and '12/5 · <span class="sd-ai-yes">YES</span>' in queue[0]
     everything = tab_text(at, ai_reviews.TAB_ALL)
     assert [PRIMED in everything[0], ERRORED in everything[1], MONITORED in everything[2]] == [True] * 3
     assert f"{ERRORED} · 12/4<" in everything[1]  # no verdict after the date
     assert "Review failed: the model request did not go through." in everything[1]
-    assert f"{MONITORED} · 12/3 · NO" in everything[2] and f"Narrative {MONITORED}" in everything[2]
+    assert '12/3 · <span class="sd-ai-no">NO</span>' in everything[2] and f"Narrative {MONITORED}" in everything[2]
     assert not any("STRUCTURED-FIELD" in h or "DETAIL-TEXT" in h for h in queue + everything)
 
 
