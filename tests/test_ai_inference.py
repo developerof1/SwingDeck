@@ -1,11 +1,13 @@
 """The model call: what goes into the request, what is accepted back, and what may reach a public log.
-Every call goes to a fake HTTP function; no test talks to a model."""
+Every call goes to a fake HTTP function or a fake client; no test talks to a model."""
 
 import base64
 import json
 import os
 import shutil
+import struct
 import traceback
+from types import SimpleNamespace
 
 import pytest
 import requests
@@ -15,11 +17,13 @@ from ai.pipeline import inference
 
 SETUP = "some_setup"  # the pipeline must work for any setup folder
 KEY = "sk-or-v1-0123456789abcdef0123456789abcdef"
-AI_CONFIG = {
-    "base_url": "https://example.test/api/v1/",
-    "primary_model": "vendor/vision-model",
-    "live_calls": False,
-    "request": {"temperature": 0, "max_tokens": 4000, "timeout_seconds": 300, "retries": 2, "backoff_seconds": 30},
+MODEL = {
+    "api": "openai", "model": "vendor/vision-model", "base_url": "https://example.test/api/v1/",
+    "temperature": 0, "max_tokens": 4000, "timeout_seconds": 300, "retries": 2, "backoff_seconds": 30,
+}
+CLAUDE = {
+    "api": "anthropic", "model": "claude-haiku-5-5", "effort": "medium",
+    "max_tokens": 16000, "timeout_seconds": 120, "retries": 2, "backoff_seconds": 30,
 }
 
 
@@ -103,7 +107,7 @@ class FakePost:
 
 
 def run(post, coaching, images, ticker="ALB", key=KEY):
-    return inference.review(ticker, images, coaching, AI_CONFIG, key, post=post, sleep=post.sleeps.append)
+    return inference.review(ticker, images, coaching, MODEL, key, post=post, sleep=post.sleeps.append)
 
 
 def failure(post, coaching, images, **kwargs):
@@ -250,8 +254,8 @@ def test_request_carries_only_model_messages_and_settings(coaching, images):
     url, kwargs = post.calls[0]
     assert url == "https://example.test/api/v1/chat/completions"
     assert kwargs["headers"] == {"Authorization": f"Bearer {KEY}"}
-    assert kwargs["timeout"] == 300
-    assert set(kwargs["json"]) == {"model", "messages", "temperature", "max_tokens"}
+    assert kwargs["timeout"] == 300 and kwargs["stream"] is True
+    assert set(kwargs["json"]) == {"model", "messages", "temperature", "max_tokens", "stream"}
     assert kwargs["json"]["model"] == "vendor/vision-model"
     assert kwargs["json"]["messages"] == inference.build_messages(coaching, "ALB", images)
 
@@ -444,3 +448,219 @@ def test_details_are_short_single_lines(coaching, images):
     assert len(error.detail) == inference.DETAIL_CHARS and "\n" not in error.detail
     echoed = failure(FakePost(Response(400, "bad image " + "QUJD1234" * 200_000)), coaching, images)
     assert "QUJD1234" not in echoed.detail
+
+
+# --- a streamed reply -------------------------------------------------------------------------
+
+
+class Stream:
+    """A reply that arrives as server-sent events, read with iter_lines() as requests gives them."""
+
+    status_code = 200
+
+    def __init__(self, *chunks, done=True):
+        events = [": keep-alive", ""] + [f"data: {json.dumps(c, ensure_ascii=False)}" for c in chunks]
+        self.lines = [line.encode("utf-8") for line in events + (["data: [DONE]"] if done else [])]
+
+    def iter_lines(self):
+        return iter(self.lines)
+
+    @property
+    def text(self):
+        raise AssertionError("a streamed reply must be read line by line")
+
+
+def piece(content, finish=None):
+    return {"choices": [{"delta": {"content": content}, "finish_reason": finish}]}
+
+
+def test_a_streamed_reply_is_put_back_together(coaching, images):
+    text = "<thought>the 4H</thought>" + json.dumps(verdict(rationale="Fading \u2013 slowly."), ensure_ascii=False)
+    post = FakePost(Stream(piece(text[:40]), piece(text[40:]), piece("", "stop")))
+    assert run(post, coaching, images)["rationale"] == "Fading \u2013 slowly."
+
+
+@pytest.mark.parametrize("outcome, shown", [
+    (Stream(piece("{"), done=False), "without a finish reason"),
+    (Stream(piece("{"), {"error": {"code": 503, "message": "high demand"}}), "503 high demand"),
+    (Stream([{"error": {"code": 503, "message": "wrapped in a list"}}]), "503 wrapped in a list"),
+])
+def test_a_broken_stream_is_an_api_error(coaching, images, outcome, shown):
+    error = failure(FakePost(outcome), coaching, images)
+    assert error.reason == contracts.ERROR_API and shown in error.detail
+
+
+def test_a_stream_that_never_ends_is_cut_off(coaching, images, monkeypatch):
+    ticks = iter(range(0, 10_000, 200))
+    monkeypatch.setattr(inference.time, "monotonic", lambda: next(ticks))
+    error = failure(FakePost(Stream(*[piece("x")] * 5)), coaching, images)
+    assert error.reason == contracts.ERROR_API and "not finished after 300 seconds" in error.detail
+
+
+# --- the Anthropic model ----------------------------------------------------------------------
+
+
+def message(*blocks, stop="end_turn"):
+    return SimpleNamespace(stop_reason=stop, content=[SimpleNamespace(**b) for b in blocks])
+
+
+def answer(text=None, stop="end_turn"):
+    text = json.dumps(verdict()) if text is None else text
+    return message({"type": "thinking", "thinking": ""}, {"type": "text", "text": text}, stop=stop)
+
+
+class FakeClient:
+    """client.messages.stream(...) answering with each outcome in turn, repeating the last."""
+
+    def __init__(self, *outcomes):
+        self.outcomes, self.calls, self.sleeps, self.messages = list(outcomes), [], [], self
+
+    def stream(self, **body):
+        self.calls.append(body)
+        outcome = self.outcomes[min(len(self.calls), len(self.outcomes)) - 1]
+        if isinstance(outcome, BaseException):
+            raise outcome
+
+        class Manager:
+            def __enter__(self):
+                return SimpleNamespace(get_final_message=lambda: outcome)
+
+            def __exit__(self, *exc):
+                return False
+
+        return Manager()
+
+
+def run_claude(client, coaching, images):
+    return inference.review("ALB", images, coaching, CLAUDE, KEY, client=client, sleep=client.sleeps.append)
+
+
+def test_claude_gets_the_same_prompt_and_images_and_no_temperature(coaching, images):
+    client = FakeClient(answer())
+    assert run_claude(client, coaching, images) == verdict()
+    body = client.calls[0]
+    assert set(body) == {"model", "max_tokens", "system", "messages", "output_config"}
+    assert (body["model"], body["max_tokens"], body["output_config"]) == (
+        "claude-haiku-5-5", 16000, {"effort": "medium"},
+    )
+    system, user = inference.build_messages(coaching, "ALB", images)
+    assert body["system"] == system["content"]
+    (turn,) = body["messages"]
+    assert turn["role"] == "user" and len(turn["content"]) == len(user["content"])
+    for ours, theirs in zip(user["content"], turn["content"]):
+        if ours["type"] == "text":
+            assert theirs == ours
+        else:
+            source = theirs["source"]
+            assert (theirs["type"], source["type"], source["media_type"]) == ("image", "base64", "image/png")
+            assert ours["image_url"]["url"].endswith("," + source["data"])
+
+
+@pytest.mark.parametrize("outcome, reason, shown", [
+    (answer(stop="refusal"), contracts.ERROR_API, "refusal"),
+    (answer("not json", stop="max_tokens"), contracts.ERROR_PARSE, "finish_reason=max_tokens"),
+    (ConnectionError(f"failed with {KEY}"), contracts.ERROR_API, "ConnectionError: failed with"),
+])
+def test_claude_failures_are_retried_and_redacted(coaching, images, outcome, reason, shown):
+    client = FakeClient(outcome)
+    with pytest.raises(contracts.InferenceError) as caught:
+        run_claude(client, coaching, images)
+    assert caught.value.reason == reason and shown in caught.value.detail
+    assert KEY not in caught.value.detail
+    assert len(client.calls) == 3 and client.sleeps == [30, 60]
+
+
+def test_the_real_sdk_accepts_the_request_and_reads_the_reply(coaching, images, monkeypatch):
+    """The installed package, with its network replaced: nothing leaves this process."""
+    anthropic = pytest.importorskip("anthropic")
+    httpx2 = pytest.importorskip("httpx2")
+    monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
+    sent = []
+    events = [
+        ("message_start", {"message": {"id": "msg_1", "type": "message", "role": "assistant",
+                                       "model": CLAUDE["model"], "content": [], "stop_reason": None,
+                                       "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}}),
+        ("content_block_start", {"index": 0, "content_block": {"type": "text", "text": ""}}),
+        ("content_block_delta", {"index": 0, "delta": {"type": "text_delta", "text": json.dumps(verdict())}}),
+        ("content_block_stop", {"index": 0}),
+        ("message_delta", {"delta": {"stop_reason": "end_turn", "stop_sequence": None},
+                           "usage": {"output_tokens": 5}}),
+        ("message_stop", {}),
+    ]
+    body = "".join(f"event: {name}\ndata: {json.dumps({'type': name, **data})}\n\n" for name, data in events)
+
+    def handler(request):
+        sent.append(request)
+        return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=body.encode())
+
+    client = anthropic.Anthropic(
+        api_key="test-key", max_retries=0, http_client=httpx2.Client(transport=httpx2.MockTransport(handler))
+    )
+    assert inference.review("ALB", images, coaching, CLAUDE, "test-key", client=client) == verdict()
+    request = json.loads(sent[0].content)
+    assert request["stream"] is True and request["output_config"] == {"effort": "medium"}
+    assert "temperature" not in request
+
+    built = inference.anthropic_client("test-key", 120)
+    assert built.max_retries == 0 and built.timeout == 120
+
+
+def test_an_unknown_api_is_refused(coaching, images):
+    with pytest.raises(ValueError, match="unknown api"):
+        inference.review("ALB", images, coaching, {**MODEL, "api": "other"}, KEY)
+
+
+# --- pacing and the shipped settings ----------------------------------------------------------
+
+
+def test_requests_to_a_paced_model_are_kept_apart(coaching, images):
+    now, waits = [0.0], []
+
+    def sleep(seconds):
+        waits.append(seconds)
+        now[0] += seconds
+
+    pacer = inference.Pacer(60, sleep=sleep, clock=lambda: now[0])
+    post = FakePost(reply(verdict()))
+    for _ in range(3):
+        inference.review("ALB", images, coaching, MODEL, KEY, post=post, pacer=pacer)
+        now[0] += 10
+    assert waits == [50, 50]
+    now[0] += 100
+    inference.review("ALB", images, coaching, MODEL, KEY, post=post, pacer=pacer)
+    assert waits == [50, 50]
+
+
+def test_the_shipped_models_are_gemma_then_haiku():
+    config = contracts.load_config()
+    primary, backup = config["primary"], config["backup"]
+    assert (primary["api"], primary["model"], primary["api_key_env"]) == ("openai", "gemma-4-31b-it", "GEMINI_API_KEY")
+    assert (backup["api"], backup["model"], backup["api_key_env"]) == (
+        "anthropic", "claude-haiku-5-5", "ANTHROPIC_API_KEY",
+    )
+    assert "temperature" not in backup and primary["retries"] == 2
+    assert primary["min_seconds_between_requests"] >= 60 and config["live_calls"] is False
+    shared = inference.load_coaching(config["setups"][0], 0).system_prompt
+    assert all(f"- {stage}: " in shared for stage in contracts.TURN_STAGES)
+
+
+# --- example images ----------------------------------------------------------------------------
+
+
+def png_head(width, height):
+    return b"\x89PNG\r\n\x1a\n" + struct.pack(">I4sII", 13, b"IHDR", width, height)
+
+
+@pytest.mark.parametrize("content, problem", [
+    (png_head(1280, 800), None),
+    (png_head(2560, 1600), "2560x1600"),
+    (png_head(800, 2001), "800x2001"),
+    (b"\xff\xd8\xff\xe0 jpeg", "JPEG"),
+])
+def test_an_example_image_a_model_would_refuse_blocks(root, content, problem):
+    put(os.path.join(add_example(root, "AAA_1", "YES"), "daily.png"), content)
+    blockers = inference.load_coaching(SETUP, 1, root).blockers
+    if problem is None:
+        assert blockers == []
+    else:
+        assert any("daily.png" in b and problem in b for b in blockers)

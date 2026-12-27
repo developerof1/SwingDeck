@@ -1,13 +1,15 @@
 """Reviews every Primed name that has no verdict yet for its session (spec 2.6): four chart
-screenshots, one model call, one log line. Runs after the hourly refresh job; it only reads
-results/ and writes ai/logs/, so nothing here can change or delay a screening result.
+screenshots, the primary model and, only if every try of it fails, the backup, then one log line. Runs
+after the hourly refresh job; it only reads results/ and writes ai/logs/, so nothing here can change or
+delay a screening result.
 
     python -m ai.orchestrator --pending                 how many names would be reviewed now
     python -m ai.orchestrator                           review them
     python -m ai.orchestrator --tickers AAP,ALB         review these again, Primed or not
     python -m ai.orchestrator --dry-run --log-dir DIR   real screenshots, a fake model, logs in DIR
 
-A failed name is left for the next hourly run, up to `run_tries` runs per (setup, ticker, session).
+A failed name is left for the next hourly run, up to `run_tries` runs per (setup, ticker, session). So are
+the names not started within `run_minutes`.
 """
 
 import argparse
@@ -15,6 +17,7 @@ import json
 import os
 import subprocess
 import tempfile
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -25,7 +28,8 @@ from src.user_store import USER_DATA_BRANCH
 from src.watchlist_store import discover_watchlists
 
 ROOT = os.path.dirname(contracts.AI_DIR)
-KEY_ENV = "AI_API_KEY"  # the workflow maps the configured secret onto this; locally the configured name also works
+# The workflow maps each configured secret onto these; locally the configured name also works.
+KEY_ENV = {"primary": "AI_API_KEY", "backup": "AI_BACKUP_API_KEY"}
 
 
 @dataclass(frozen=True)
@@ -118,39 +122,81 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _ask_models(
+    name: Name, images: dict, coaching, config: dict, api_keys: dict, pacers: dict, calls: dict
+) -> tuple[dict, str, dict | None]:
+    """(verdict, the model that gave it, why the primary did not). The backup is asked only after every try
+    of the primary has failed. When neither answers, the InferenceError raised is the last one and carries
+    `model` and `primary_error`."""
+    primary, backup = config["primary"], config.get("backup")
+
+    def ask(slot: str, model: dict) -> dict:
+        return inference.review(
+            name.ticker, images, coaching, model, api_keys[slot], pacer=pacers.get(slot), **calls
+        )
+
+    try:
+        return ask("primary", primary), primary["model"], None
+    except contracts.InferenceError as exc:
+        if not backup:
+            raise
+        failed = {"model": primary["model"], "reason": exc.reason, "detail": exc.detail[:300]}
+    print(f"::warning::{primary['model']} failed for {name.ticker} ({failed['reason']}); asking {backup['model']}")
+    try:
+        return ask("backup", backup), backup["model"], failed
+    except Exception as exc:  # noqa: BLE001 - the record must still say that the primary failed first
+        exc.model, exc.primary_error = backup["model"], failed
+        raise
+
+
 def review_names(
     names: list[Name], coachings: dict, config: dict, *, engine, history_path: str, dashboard_path: str,
-    api_key: str, dismissed: set[str] = frozenset(), post=None,
+    api_keys: dict, dismissed: set[str] = frozenset(), post=None, client=None, sleep=None, clock=time.monotonic,
 ) -> list[dict]:
     """One name at a time, each logged as soon as it is decided, so a cancelled run keeps what it did.
-    No failure of one name stops the next."""
+    No failure of one name stops the next. `post`, `client` and `sleep` stand in for the network and the
+    clock in tests and dry runs."""
     records = []
-    call = {} if post is None else {"post": post}
-    for name in names:
+    calls = {k: v for k, v in (("post", post), ("client", client), ("sleep", sleep)) if v is not None}
+    pacers = {
+        slot: inference.Pacer(model["min_seconds_between_requests"], sleep=sleep or time.sleep, clock=clock)
+        for slot, model in (("primary", config["primary"]), ("backup", config.get("backup")))
+        if model and model.get("min_seconds_between_requests")
+    }
+    started = clock()
+    for number, name in enumerate(names):
+        if clock() - started > config["run_minutes"] * 60:
+            left = ", ".join(n.ticker for n in names[number:])
+            print(f"::notice::Time for this run is used up; left for a later run: {left}")
+            break
         coaching = coachings[name.setup]
-        common = {"model": config["primary_model"], "coaching_hash": coaching.hash}
+        common = {"coaching_hash": coaching.hash}
         reason = contracts.ERROR_SCREENSHOT
         try:
             with tempfile.TemporaryDirectory(prefix="sd-ai-") as shots:  # screenshots are never kept
                 images = engine.capture(name.ticker, shots)
                 captured_at = _now()
                 reason = contracts.ERROR_API
-                result = inference.review(name.ticker, images, coaching, config, api_key, **call)
+                result, model, primary_error = _ask_models(
+                    name, images, coaching, config, api_keys, pacers, calls
+                )
             record = contracts.verdict_record(
                 name.setup, name.ticker, name.session, result,
-                reviewed_at=_now(), captured_at=captured_at, **common,
+                reviewed_at=_now(), captured_at=captured_at, model=model, primary_error=primary_error, **common,
             )
-            print(f"{name.setup} {name.ticker} {name.session}: {result['verdict']}")
+            print(f"{name.setup} {name.ticker} {name.session}: {result['verdict']} ({model})")
         except Exception as exc:  # noqa: BLE001 - one name's failure must not cost the others
             if isinstance(exc, contracts.InferenceError):
                 reason, detail = exc.reason, exc.detail
             else:
                 detail = f"{type(exc).__name__}: {exc}"
-            if api_key:
-                detail = detail.replace(api_key, "[key]")
+            for key in api_keys.values():
+                if key:
+                    detail = detail.replace(key, "[key]")
             record = contracts.error_record(
                 name.setup, name.ticker, name.session, reason, detail[:300],
-                reviewed_at=_now(), attempt=name.attempt, **common,
+                reviewed_at=_now(), attempt=name.attempt, model=getattr(exc, "model", config["primary"]["model"]),
+                primary_error=getattr(exc, "primary_error", None), **common,
             )
             print(f"::warning::AI review of {name.ticker} failed ({reason}, try {name.attempt})")
         verdict_logger.log(record, history_path=history_path, dashboard_path=dashboard_path, dismissed_ids=dismissed)
@@ -240,17 +286,32 @@ def main(argv: list[str] | None = None) -> int:
     for reason in reasons:
         print(reason)
     print(f"{len(names)} name(s) to review" + (": " + ", ".join(n.ticker for n in names) if names else ""))
-    _github_output(count=len(names), key_name=config["api_key_env"])
+    backup = config.get("backup")
+    _github_output(
+        count=len(names), key_name=config["primary"]["api_key_env"],
+        backup_key_name=backup["api_key_env"] if backup else "",
+    )
     if args.pending or not names:
         return 0
 
-    api_key = "dry-run" if args.dry_run else (
-        os.environ.get(KEY_ENV) or os.environ.get(config["api_key_env"]) or ""
-    ).strip()
-    if not api_key:
-        # Nothing is logged: a missing secret is a setup mistake and must not use up any name's tries.
-        print(f"::error::The secret {config['api_key_env']} is empty or missing; no name was reviewed.")
-        return 1
+    if args.dry_run:  # the fake model stands in for the primary only, with nothing to wait for
+        config = {**config, "backup": None, "primary": {
+            **config["primary"], "api": "openai", "min_seconds_between_requests": 0,
+        }}
+        api_keys = {"primary": "dry-run"}
+    else:
+        api_keys, missing = {}, []
+        for slot, env in KEY_ENV.items():
+            model = config.get(slot)
+            if not model:
+                continue
+            api_keys[slot] = (os.environ.get(env) or os.environ.get(model["api_key_env"]) or "").strip()
+            if not api_keys[slot]:
+                missing.append(model["api_key_env"])
+        if missing:
+            # Nothing is logged: a missing secret is a setup mistake and must not use up any name's tries.
+            print(f"::error::Empty or missing secret: {', '.join(missing)}; no name was reviewed.")
+            return 1
 
     from ai.pipeline.screenshot_engine import ScreenshotEngine  # needs Playwright, which --pending does not
 
@@ -258,7 +319,7 @@ def main(argv: list[str] | None = None) -> int:
     with ScreenshotEngine(config["bars"]) as engine:
         review_names(
             names, coachings, config, engine=engine, history_path=history_path, dashboard_path=dashboard_path,
-            api_key=api_key, dismissed=dismissed, post=fake_post if args.dry_run else None,
+            api_keys=api_keys, dismissed=dismissed, post=fake_post if args.dry_run else None,
         )
     return 0
 

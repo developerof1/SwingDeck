@@ -24,6 +24,13 @@ no commentary outside the JSON.
   }
 }
 
+What each turn_stage means, using the stochastic K and D lines:
+- oversold_no_decel: K and D low and still falling fast
+- decelerating: still falling, but more slowly
+- converging: K closing in on D from below, not yet turned up
+- hooked: K has turned up but is still below D
+- crossed: K has crossed above D
+
 When to set attention to true:
 - YES verdict with high confidence (strong, clean setup worth reviewing promptly)
 - NO verdict where the rejection is borderline — signals are mixed and

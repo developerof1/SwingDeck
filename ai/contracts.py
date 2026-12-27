@@ -9,7 +9,11 @@ Logs (on `main`, written only by the pipeline), one JSON object per line, oldest
 A record:
     {"schema": 1, "id": ..., "kind": "verdict" | "error", "setup": ..., "ticker": ...,
      "session": "YYYY-MM-DD",          # evaluated_session of the Primed row
-     "reviewed_at": "YYYY-MM-DDTHH:MM:SSZ", "model": ..., "coaching_hash": ...,
+     "reviewed_at": "YYYY-MM-DDTHH:MM:SSZ",
+     "model": ...,                     # the one that answered; on an error, the last one asked
+     "coaching_hash": ...,
+     # only when the primary model failed and the backup was asked:
+     "primary_error": {"model": ..., "reason": ..., "detail": ...},
      # kind "verdict":
      "captured_at": ..., "result": {the model's JSON, output format of spec A3},
      # kind "error":
@@ -86,18 +90,20 @@ def _record(kind: str, setup: str, ticker: str, session: str, reviewed_at: str, 
 
 def verdict_record(
     setup: str, ticker: str, session: str, result: dict, *,
-    reviewed_at: str, captured_at: str, model: str, coaching_hash: str,
+    reviewed_at: str, captured_at: str, model: str, coaching_hash: str, primary_error: dict | None = None,
 ) -> dict:
     record = _record(KIND_VERDICT, setup, ticker, session, reviewed_at, model, coaching_hash)
-    return {**record, "captured_at": captured_at, "result": result}
+    fallback = {"primary_error": primary_error} if primary_error else {}
+    return {**record, **fallback, "captured_at": captured_at, "result": result}
 
 
 def error_record(
     setup: str, ticker: str, session: str, reason: str, detail: str, *,
-    reviewed_at: str, attempt: int, model: str, coaching_hash: str,
+    reviewed_at: str, attempt: int, model: str, coaching_hash: str, primary_error: dict | None = None,
 ) -> dict:
     record = _record(KIND_ERROR, setup, ticker, session, reviewed_at, model, coaching_hash)
-    return {**record, "error": {"reason": reason, "detail": detail, "attempt": attempt}}
+    fallback = {"primary_error": primary_error} if primary_error else {}
+    return {**record, **fallback, "error": {"reason": reason, "detail": detail, "attempt": attempt}}
 
 
 def read_records(path: str) -> list[dict]:

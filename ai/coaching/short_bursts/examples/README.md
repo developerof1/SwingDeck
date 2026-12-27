@@ -19,7 +19,7 @@ many real examples here as `examples:` in `ai/config.yaml` (6).
    ```
 
    Use real PNG files that look like the ones the pipeline captures (same chart site, indicators and number
-   of candles), so the examples match what the model is asked to judge.
+   of candles), so the examples match what the model is asked to judge. No side may be over 2000 px.
 3. Add `rationale.txt`: the verdict on its own line, then your reasoning in plain words.
 
    ```

@@ -9,10 +9,18 @@ import pytest
 from ai import contracts, orchestrator
 
 SETUP = "short_bursts"
+PRIMARY = {
+    "api": "openai", "model": "test/model", "base_url": "https://example.invalid/v1", "api_key_env": "TEST_KEY",
+    "temperature": 0, "max_tokens": 100, "timeout_seconds": 1, "retries": 0, "backoff_seconds": 0,
+}
+BACKUP = {
+    "api": "openai", "model": "test/backup", "base_url": "https://backup.invalid/v1",
+    "api_key_env": "TEST_BACKUP_KEY", "temperature": 0, "max_tokens": 100, "timeout_seconds": 1, "retries": 0,
+    "backoff_seconds": 0,
+}
 CONFIG = {
     "behavior": "flag", "live_calls": True, "setups": [SETUP, "not_coached"], "run_tries": 3, "examples": 0,
-    "base_url": "https://example.invalid/v1", "primary_model": "test/model", "api_key_env": "TEST_KEY",
-    "request": {"temperature": 0, "max_tokens": 100, "timeout_seconds": 1, "retries": 0, "backoff_seconds": 0},
+    "primary": PRIMARY, "backup": None, "run_minutes": 18,
 }
 
 
@@ -53,14 +61,15 @@ class Engine:
         return images
 
 
-def run(repo, config=CONFIG, engine=None, post=orchestrator.fake_post, **plan_args):
+def run(repo, config=CONFIG, engine=None, post=orchestrator.fake_post, timing=None, **plan_args):
     history = str(repo / "logs" / "history.jsonl")
     names, coachings, reasons = orchestrator.plan(
         config, history_path=history, root=str(repo), coaching_dir=str(repo / "coaching"), **plan_args
     )
     records = orchestrator.review_names(
         names, coachings, config, engine=engine or Engine(), history_path=history,
-        dashboard_path=str(repo / "logs" / "dashboard.jsonl"), api_key="k-123", post=post,
+        dashboard_path=str(repo / "logs" / "dashboard.jsonl"),
+        api_keys={"primary": "k-123", "backup": "k-456"}, post=post, **(timing or {}),
     )
     return names, records, reasons
 
@@ -132,3 +141,88 @@ def test_forced_tickers_are_reviewed_whatever_their_status(repo):
 def test_auto_demote_is_refused(repo):
     with pytest.raises(ValueError):
         orchestrator.board_integration.check_behavior("demote")
+
+
+# --- primary and backup -----------------------------------------------------------------------
+
+
+def models_post(down=(), asked=None):
+    """A fake network for both models; the hosts named in `down` answer 503."""
+    def post(url, **kwargs):
+        if asked is not None:
+            asked.append((kwargs["json"]["model"], kwargs["headers"]["Authorization"]))
+        if any(host in url for host in down):
+            class Busy:
+                status_code, text = 503, '[{"error": {"code": 503, "message": "high demand k-123"}}]'
+
+            return Busy()
+        return orchestrator.fake_post(url, **kwargs)
+
+    return post
+
+
+def test_the_backup_is_not_asked_when_the_primary_answers(repo):
+    asked = []
+    _, records, _ = run(repo, config={**CONFIG, "backup": BACKUP}, post=models_post(asked=asked))
+    assert [model for model, _ in asked] == ["test/model"] * 2
+    assert [r["model"] for r in records] == ["test/model"] * 2
+    assert not any("primary_error" in r for r in records)
+
+
+def test_the_backup_is_asked_only_after_every_primary_try(repo):
+    asked, waits = [], []
+    config = {**CONFIG, "backup": BACKUP, "primary": {**PRIMARY, "retries": 2}}
+    _, records, _ = run(
+        repo, config=config, post=models_post(down=["example.invalid"], asked=asked), timing={"sleep": waits.append}
+    )
+    one_name = [("test/model", "Bearer k-123")] * 3 + [("test/backup", "Bearer k-456")]
+    assert asked == one_name * 2  # the next name starts with the primary again
+    assert [(r["kind"], r["model"]) for r in records] == [("verdict", "test/backup")] * 2
+    failed = records[0]["primary_error"]
+    assert (failed["model"], failed["reason"]) == ("test/model", contracts.ERROR_API)
+    assert "503 high demand" in failed["detail"] and "k-123" not in json.dumps(records)
+
+
+def test_when_both_fail_the_name_uses_one_try_and_both_are_on_record(repo):
+    config = {**CONFIG, "backup": BACKUP}
+    _, records, _ = run(repo, config=config, post=models_post(down=["example.invalid", "backup.invalid"]))
+    first = records[0]
+    assert (first["kind"], first["model"], first["error"]["attempt"]) == ("error", "test/backup", 1)
+    assert first["primary_error"]["model"] == "test/model"
+    assert [n.attempt for n in run(repo, config=config)[0]] == [2, 2]
+
+
+def test_no_new_name_is_started_after_the_run_time_is_used_up(repo, capsys):
+    now = iter([0, 0, 19 * 60])
+    names, records, _ = run(repo, timing={"clock": lambda: next(now)})
+    assert [n.ticker for n in names] == ["AAA", "BBB"] and [r["ticker"] for r in records] == ["AAA"]
+    assert "left for a later run: BBB" in capsys.readouterr().out
+    assert [n.ticker for n in run(repo)[0]] == ["BBB"]  # it used none of its tries
+
+
+def test_primary_requests_are_paced_across_names(repo):
+    now, waits = [0.0], []
+
+    def sleep(seconds):
+        waits.append(seconds)
+        now[0] += seconds
+
+    config = {**CONFIG, "primary": {**PRIMARY, "min_seconds_between_requests": 60}}
+    run(repo, config=config, timing={"sleep": sleep, "clock": lambda: now[0]})
+    assert waits == [60]
+
+
+@pytest.mark.parametrize("unset", ["TEST_KEY", "TEST_BACKUP_KEY"])
+def test_a_missing_secret_stops_the_run_without_using_tries(repo, monkeypatch, tmp_path, capsys, unset):
+    config = {**CONFIG, "backup": BACKUP}
+    monkeypatch.setattr(contracts, "load_config", lambda *a: config)
+    monkeypatch.setattr(orchestrator, "plan", lambda *a, **k: ([orchestrator.Name(SETUP, "AAA", "d")], {}, []))
+    for env in ("AI_API_KEY", "AI_BACKUP_API_KEY", "TEST_KEY", "TEST_BACKUP_KEY"):
+        monkeypatch.delenv(env, raising=False)
+    for env in {"TEST_KEY", "TEST_BACKUP_KEY"} - {unset}:
+        monkeypatch.setenv(env, "set")
+    output = tmp_path / "github_output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    assert orchestrator.main([]) == 1
+    assert f"Empty or missing secret: {unset};" in capsys.readouterr().out
+    assert output.read_text() == "count=1\nkey_name=TEST_KEY\nbackup_key_name=TEST_BACKUP_KEY\n"

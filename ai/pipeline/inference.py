@@ -1,8 +1,10 @@
 """One stateless vision-model call per ticker, with nothing the screener knows in it (spec 2.1, 2.3).
 
 load_coaching() reads a setup's prompts and labeled examples from ai/coaching/; build_messages() puts that
-static part first, so a provider can cache it, and this ticker's four charts last; review() posts it to any
-OpenAI-compatible chat/completions endpoint and returns the validated verdict JSON.
+static part first, so a provider can cache it, and this ticker's four charts last; review() sends it to one
+model (a block of ai/config.yaml) and returns the validated verdict JSON. Both kinds of model get the same
+prompt and images: `api: openai` is any OpenAI-compatible chat/completions endpoint, `api: anthropic` goes
+through Anthropic's SDK. Which model is asked, and when, is the orchestrator's business.
 
 The request is built only from the coaching files, the ticker symbol and its chart images, so the model
 never sees a status or a score and cannot anchor on one (spec 1.2). Failure details are committed to a
@@ -19,6 +21,7 @@ import json
 import logging
 import os
 import re
+import struct
 import time
 from dataclasses import dataclass
 from itertools import zip_longest
@@ -33,6 +36,7 @@ HASH_CHARS = 12
 DETAIL_CHARS = 400
 REDACT_SCAN_CHARS = 4000  # a provider may echo megabytes of request back; only the start can be shown anyway
 REDACTED = "[redacted]"
+MAX_IMAGE_SIDE = 2000  # Anthropic's limit for each image when a request holds more than 20
 
 # Reply fields of the shared output format (spec A3) beyond the four every format must have.
 EXHAUSTION_KEYS = ("volume", "candle_structure", "range", "macd", "divergence")
@@ -75,6 +79,19 @@ def _read_text(path: str) -> str:
         return f.read().strip()
 
 
+def _image_problem(path: str) -> str | None:
+    """Why a model would refuse this example image, if that can be told from its first bytes."""
+    with open(path, "rb") as f:
+        head = f.read(24)
+    if head.startswith(b"\xff\xd8\xff"):
+        return "is a JPEG saved as .png"
+    if head.startswith(b"\x89PNG\r\n\x1a\n") and len(head) == 24:
+        width, height = struct.unpack(">II", head[16:24])
+        if max(width, height) > MAX_IMAGE_SIDE:
+            return f"is {width}x{height} px; the limit is {MAX_IMAGE_SIDE} px a side"
+    return None
+
+
 def _load_example(folder: str, name: str) -> Example:
     """Raises ValueError saying what is wrong with the folder."""
     present = set(os.listdir(folder))  # exact names: "4H.png" would load on Windows but not on the Linux runner
@@ -82,6 +99,10 @@ def _load_example(folder: str, name: str) -> Example:
     missing = [n for n in (*images, "rationale.txt") if n not in present]
     if missing:
         raise ValueError(f"missing {', '.join(missing)}")
+    for image in images:
+        problem = _image_problem(os.path.join(folder, image))
+        if problem:
+            raise ValueError(f"{image} {problem}")
 
     lines = _read_text(os.path.join(folder, "rationale.txt")).splitlines()
     for number, line in enumerate(lines):
@@ -235,18 +256,62 @@ def _error_text(error) -> str:
     return " ".join(str(part) for part in (error.get("code"), error.get("message"), raw) if part) or json.dumps(error)
 
 
-def _ask(post, url: str, headers: dict, body: dict, timeout: float) -> tuple[str, str | None]:
+def _read_body(response, timeout: float) -> str:
+    """The whole reply as text. A streamed one is read line by line, under one deadline for all of it:
+    the request's own timeout only limits the gap between two pieces."""
+    if response.status_code != 200 or not hasattr(response, "iter_lines"):
+        return response.text
+    deadline = time.monotonic() + timeout
+    lines = []
+    for line in response.iter_lines():
+        if time.monotonic() > deadline:
+            raise TimeoutError(f"reply not finished after {timeout} seconds")
+        lines.append(line.decode("utf-8", "replace") if isinstance(line, bytes) else line)
+    return "\n".join(lines)
+
+
+def _join_stream(raw: str) -> dict:
+    """A streamed (server-sent events) reply, put back into the shape of a plain one."""
+    parts, finish = [], None
+    for line in raw.split("\n"):
+        if not line.startswith("data:"):
+            continue  # blank lines and keep-alive comments
+        payload = line[5:].strip()
+        if payload == "[DONE]":
+            break
+        try:
+            chunk = json.loads(payload)
+        except ValueError:
+            continue
+        if isinstance(chunk, list):
+            chunk = chunk[0] if chunk else {}
+        if chunk.get("error"):
+            return chunk
+        for choice in chunk.get("choices") or []:
+            if choice.get("error"):
+                return {"error": choice["error"]}
+            parts.append((choice.get("delta") or {}).get("content") or "")
+            finish = choice.get("finish_reason") or finish
+    if not finish:
+        return {"error": "the stream ended without a finish reason"}
+    return {"choices": [{"message": {"content": "".join(parts)}, "finish_reason": finish}]}
+
+
+def _ask_openai(post, url: str, headers: dict, body: dict, timeout: float) -> tuple[str, str | None]:
     """One POST. Returns the reply's text and finish_reason; raises ERROR_API for anything else."""
     try:
-        response = post(url, headers=headers, json=body, timeout=timeout)
-        status, raw = response.status_code, response.text
+        response = post(url, headers=headers, json=body, timeout=timeout, stream=True)
+        status, raw = response.status_code, _read_body(response, timeout)
     except Exception as exc:  # network, timeout, a header requests rejects: the call failed either way
         raise _api_error(f"{type(exc).__name__}: {exc}") from None
 
-    try:
-        data = json.loads(raw)
-    except ValueError:
-        data = None
+    if raw.lstrip().startswith(("data:", ":")):
+        data = _join_stream(raw)
+    else:
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            data = None
     if isinstance(data, list):  # some providers wrap errors in a list
         data = data[0] if data else None
     error = data.get("error") if isinstance(data, dict) else None
@@ -263,6 +328,41 @@ def _ask(post, url: str, headers: dict, body: dict, timeout: float) -> tuple[str
     if isinstance(content, list):  # content given as parts
         content = "".join(str(p.get("text", "")) for p in content if isinstance(p, dict))
     return content if isinstance(content, str) else "", finish
+
+
+def _anthropic_content(content: list[dict]) -> list[dict]:
+    """The same text and images, as Anthropic's content blocks."""
+    blocks = []
+    for part in content:
+        if part["type"] == "image_url":
+            header, data = part["image_url"]["url"].split(",", 1)
+            media_type = header.removeprefix("data:").removesuffix(";base64")
+            part = {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": data}}
+        blocks.append(part)
+    return blocks
+
+
+def anthropic_client(api_key: str, timeout: float):
+    """Imported here so that only a run that needs the backup needs the package."""
+    import anthropic
+
+    # No retries inside the SDK: review() counts every try itself.
+    return anthropic.Anthropic(api_key=api_key, timeout=timeout, max_retries=0)
+
+
+def _ask_anthropic(client, body: dict) -> tuple[str, str | None]:
+    """One streamed message. Returns its text and stop_reason; raises ERROR_API for anything else."""
+    try:
+        with client.messages.stream(**body) as stream:
+            message = stream.get_final_message()
+    except Exception as exc:  # the SDK's API and connection errors, and anything it fails on
+        status = getattr(exc, "status_code", None)
+        where = f" HTTP {status}" if status else ""
+        raise _api_error(f"{type(exc).__name__}{where}: {exc}") from None
+    if message.stop_reason == "refusal":
+        raise _api_error("the model declined to answer (stop_reason=refusal)")
+    text = "".join(block.text for block in message.content if block.type == "text")
+    return text, message.stop_reason
 
 
 def _extract_json(reply: str) -> dict:
@@ -353,33 +453,67 @@ def _parse(reply: str, finish: str | None, ticker: str, shared_format: bool) -> 
         ) from None
 
 
+class Pacer:
+    """Keeps the requests to one model at least `gap` seconds apart, across names, for a model whose free
+    limit is counted by the minute."""
+
+    def __init__(self, gap: float, *, sleep=time.sleep, clock=time.monotonic):
+        self.gap, self._sleep, self._clock, self._last = gap, sleep, clock, None
+
+    def wait(self) -> None:
+        if self._last is not None:
+            remaining = self.gap - (self._clock() - self._last)
+            if remaining > 0:
+                self._sleep(remaining)
+        self._last = self._clock()
+
+
 def review(
-    ticker: str, images: dict[str, str], coaching: Coaching, ai_config: dict, api_key: str,
-    *, post=requests.post, sleep=time.sleep,
+    ticker: str, images: dict[str, str], coaching: Coaching, model: dict, api_key: str,
+    *, post=requests.post, client=None, sleep=time.sleep, pacer: Pacer | None = None,
 ) -> dict:
-    """The validated verdict JSON for one ticker. A failed call and an unusable reply share one budget of
-    1 + retries tries; the last failure is raised as contracts.InferenceError.
+    """The validated verdict JSON for one ticker from one model, `model` being its block in the config. A
+    failed call and an unusable reply share one budget of 1 + retries tries; the last failure is raised
+    as contracts.InferenceError.
 
     Does not look at coaching.blockers or live_calls: the caller decides whether a call may be made."""
-    settings = ai_config["request"]
     api_key = api_key.strip()
-    url = f"{ai_config['base_url'].rstrip('/')}/chat/completions"
-    headers = {"Authorization": f"Bearer {api_key}"}
-    body = {
-        "model": ai_config["primary_model"],
-        "messages": build_messages(coaching, ticker, images),
-        "temperature": settings["temperature"],
-        "max_tokens": settings["max_tokens"],
-    }
+    system, user = build_messages(coaching, ticker, images)
+    if model["api"] == "anthropic":
+        client = client or anthropic_client(api_key, model["timeout_seconds"])
+        # No temperature: Claude rejects any value but its own default.
+        body = {
+            "model": model["model"],
+            "max_tokens": model["max_tokens"],
+            "system": system["content"],
+            "messages": [{"role": "user", "content": _anthropic_content(user["content"])}],
+            "output_config": {"effort": model["effort"]},
+        }
+        ask = lambda: _ask_anthropic(client, body)
+    elif model["api"] == "openai":
+        url = f"{model['base_url'].rstrip('/')}/chat/completions"
+        headers = {"Authorization": f"Bearer {api_key}"}
+        body = {
+            "model": model["model"],
+            "messages": [system, user],
+            "temperature": model["temperature"],
+            "max_tokens": model["max_tokens"],
+            "stream": True,
+        }
+        ask = lambda: _ask_openai(post, url, headers, body, model["timeout_seconds"])
+    else:
+        raise ValueError(f"unknown api '{model['api']}' in ai/config.yaml (openai or anthropic)")
 
-    tries = 1 + settings["retries"]
+    tries = 1 + model["retries"]
     for number in range(1, tries + 1):
+        if pacer:
+            pacer.wait()
         try:
-            reply, finish = _ask(post, url, headers, body, settings["timeout_seconds"])
+            reply, finish = ask()
             return _parse(reply, finish, ticker, coaching.shared_format)
         except contracts.InferenceError as exc:
             failure = contracts.InferenceError(exc.reason, _redact(exc.detail, api_key))
-        log.warning("%s: try %d of %d failed (%s)", ticker, number, tries, failure)
+        log.warning("%s: %s try %d of %d failed (%s)", ticker, model["model"], number, tries, failure)
         if number < tries:
-            sleep(settings["backoff_seconds"] * 2 ** (number - 1))
+            sleep(model["backoff_seconds"] * 2 ** (number - 1))
     raise failure  # outside the except block, so no unredacted exception is chained to it

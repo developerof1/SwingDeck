@@ -10,10 +10,16 @@ Decisions that change `SwingDeck_AI_Master_SPEC.md`. Where the two disagree, thi
   `results/*.json` not yet reviewed for their `evaluated_session`, not only the current batch.
 
 ## Model
-- Endpoint, model ID and the key's secret name are config (`ai/config.yaml`), for any OpenAI-compatible API.
+- Gemma 4 31B (`gemma-4-31b-it`, Google's OpenAI-compatible endpoint) is asked first. Claude Haiku 5.5
+  (`claude-haiku-5-5`, Anthropic's SDK) is asked only after Gemma's first try and both retries have failed.
+  Neither goes through OpenRouter. This replaces the spec's Qwen via OpenRouter and its single-provider rule.
+- Both get the same prompt and images. Each record names the model that answered and, when that was Haiku,
+  why Gemma did not.
+- Both blocks are config (`ai/config.yaml`). Gemma requests stay at least 60 seconds apart (free limit 16K
+  tokens a minute). A run starts no new name after `run_minutes`; the next hourly run takes the rest.
 - The number of few-shot examples is config.
-- No live model call until a model passes a chart-judgment test (`live_calls` in the config) and the real
-  labeled examples are in (stub examples block live calls).
+- No live model call until `live_calls` is true in the config and the real labeled examples are in (stub
+  examples block live calls).
 
 ## Failures
 - A failed screenshot or model call is retried in the next hourly run, up to 3 runs per name and session
@@ -23,6 +29,7 @@ Decisions that change `SwingDeck_AI_Master_SPEC.md`. Where the two disagree, thi
 ## Output
 - Output format and `attention` rules are the text in spec A3, stored in `ai/coaching/output_format.md`. A setup
   may override it with its own `output_format.md`.
+- The five `turn_stage` values are defined in that file, on the stochastic K and D lines.
 
 ## Dashboard
 - The indicator is the word **AI** (wide, bold), not 🔶: the header badge reads `AI 2`, a row's button reads `AI`.

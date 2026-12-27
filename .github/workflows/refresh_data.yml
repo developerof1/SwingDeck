@@ -111,10 +111,11 @@ jobs:
 
       - name: Review
         if: ${{ steps.pending.outputs.count != '0' }}
-        timeout-minutes: 40
+        timeout-minutes: 45  # above run_minutes in ai/config.yaml plus the slowest single name
         env:
-          # Which secret is used is set in ai/config.yaml (api_key_env).
+          # Which secrets are used is set in ai/config.yaml (api_key_env of each model).
           AI_API_KEY: ${{ secrets[steps.pending.outputs.key_name] }}
+          AI_BACKUP_API_KEY: ${{ secrets[steps.pending.outputs.backup_key_name] }}
         run: python -m ai.orchestrator --tickers "$AI_TICKERS"
 
       - name: Commit and push verdicts
