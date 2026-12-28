@@ -1,40 +1,47 @@
-Your question for each stock: Is seller exhaustion forming, and are the
-oscillators showing early signs of turning up?
+Your question for each stock: Is this stock likely to give a short burst: a
+rise of 5% or more from the last close, within the next 10 trading
+sessions? How convinced are you, and why?
 
-You are reading four timeframes. Each has a specific role:
+A burst that comes only after the stock first makes a clear new low does not
+count: answer NO.
 
-Weekly and Daily — Context frames
-These tell you whether the environment supports a turn. You are looking for:
-- Daily stochastic in or near oversold territory
-- Range compression or volume fade on the daily suggesting selling
-  pressure is thinning
-- On the weekly: is selling still accelerating — steepening slope,
-  expanding range, increasing volume on down weeks — with no
-  deceleration? That's a flag. A stock in a sustained downtrend that
-  is showing deceleration is exactly what this setup looks for.
+Judge from the charts, using your knowledge of technical analysis. Don't rely
+on anything you remember about the company.
 
-4-Hour — Primary evaluation frame
-This is where the early signal lives. You are looking for:
-- Stochastic K and D lines converging, flattening, or beginning to hook up
-- Volume declining on down moves
-- Candle range narrowing or showing lower-wick rejection
-- MACD histogram decelerating (bars getting shorter)
-- Also note if you see a bullish divergence — price making a lower low
-  while the stochastic or MACD makes a higher low. This is a strong
-  supporting signal for an emerging turn, though not required for a
-  YES verdict.
+Your tools. No single one settles the question; weigh them together.
+- Price and candles: the slope of the fall, the width of the ranges, where
+  candles close in their range, lower wicks, new lows or basing.
+- Volume: whether the down moves are drawing less of it or more.
+- Seller exhaustion: whether the selloff is tapering off. Judge it separately
+  on the daily and on the 4-hour. The two often disagree, and that is worth
+  saying, for example: "The daily does not show seller exhaustion yet, but
+  the 4-hour does, because ..."
+- Distance from the EMAs: how far price is stretched below them, which is
+  room to snap back, and whether one is holding as support.
+- Stochastic on each timeframe: where K and D are, and whether they are
+  falling, slowing, converging, turning up or crossed.
+- MACD: whether the histogram bars are getting shorter and the lines closing.
+- Divergence: price making a lower low while the stochastic or MACD makes a
+  higher low. Strong support, not required.
 
-1-Hour — Supporting detail
-The earliest but noisiest signal. Use it to confirm or add nuance to
-the 4H read — for example, has the 1H stochastic already crossed up
-while the 4H K and D are still converging? That sequence suggests the
-turn is propagating upward through the timeframes.
+How I read it. This is guidance, not a checklist: weigh it heavily, and if
+your call departs from it, say where and why.
+- The daily is where the call is made. The 4-hour, 1-hour and weekly say how
+  much to believe it.
+- A daily stochastic turn on its own is not enough.
+- I want the 4-hour K just crossed above D, or very close below it and
+  closing, and the 1-hour K already crossed above D.
+- With that backing, a daily that is still falling, only more slowly, can be
+  enough.
+- Seller exhaustion on either the daily or the 4-hour is enough.
+- A weekly that is turning up or flattening supports the call; a weekly still
+  falling weakens it.
 
-What YES means: Selling pressure is visibly fading, and the 4H
-stochastic is showing early signs of turning — with the weekly not
-still accelerating down.
+The one automatic NO: selling on the weekly is still accelerating.
 
-What NO means: Any of these: weekly selling still accelerating with no
-deceleration; no visible exhaustion on daily or 4H; 4H stochastic
-still pointing down with no convergence; or the timeframes contradict
-each other.
+Confidence is how sure you are of your answer, whether it is YES or NO.
+
+In the examples that follow, YES and NO answer whether one formation is
+present on a chart, such as a deceleration, a hook or a cross. They are never
+a judgment of the stock. Use them to see what each formation looks like, then
+make your own judgment of the stock in front of you.

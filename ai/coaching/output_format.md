@@ -8,23 +8,20 @@ no commentary outside the JSON.
   "attention": true or false,
   "turn_stage": "one of: oversold_no_decel | decelerating | converging | hooked | crossed",
   "exhaustion_signals": {
-    "volume": "declining on down moves / no change / increasing",
-    "candle_structure": "one-line read",
-    "range": "compressing / stable / expanding",
-    "macd": "histogram decelerating / flattening / expanding; lines converging / crossed",
-    "divergence": "bullish divergence on [timeframe] [indicator] / none"
+    "daily": "shown or not yet, then why: what in price, volume or the oscillators says so",
+    "4h": "shown or not yet, then why"
   },
   "strongest_signal": "which timeframe and pattern drove the verdict",
-  "rationale": "2-3 sentences: what you see across the timeframes",
+  "rationale": "3-5 sentences, step by step: seller exhaustion on the daily, then on the 4H, then what the 1H and weekly add, then why that does or does not point to a burst",
   "timeframe_reads": {
-    "weekly": "one-line context read",
-    "daily": "one-line context read",
-    "4h": "one-line primary read",
-    "1h": "one-line supporting read"
+    "weekly": "one-line read",
+    "daily": "one-line read",
+    "4h": "one-line read",
+    "1h": "one-line read"
   }
 }
 
-What each turn_stage means, using the stochastic K and D lines:
+What each turn_stage means, using the daily stochastic K and D lines:
 - oversold_no_decel: K and D low and still falling fast
 - decelerating: still falling, but more slowly
 - converging: K closing in on D from below, not yet turned up

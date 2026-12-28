@@ -21,6 +21,23 @@ Decisions that change `SwingDeck_AI_Master_SPEC.md`. Where the two disagree, thi
 - No live model call until `live_calls` is true in the config and the real labeled examples are in (stub
   examples block live calls).
 
+## Short Bursts judgment (2026-12-27)
+Replaces the question and the YES / NO text of spec A2 and part of A3; the wording is in
+`ai/coaching/short_bursts/task.md`.
+- The question is the outcome: is the stock likely to give a short burst, a rise of 5% or more from the last close
+  within 10 trading sessions. A burst that comes only after a clear new low is NO.
+- Indicators, volume, seller exhaustion, EMA distance and support, MACD and divergence are tools, weighed together,
+  with the model's own knowledge of technical analysis and nothing it remembers about the company.
+- The user's conditions are guidance, not rules; the model says where it departs from them. The one automatic NO
+  is weekly selling still accelerating.
+- `turn_stage` describes the daily stochastic. Seller exhaustion is judged separately on the daily and the 4H, each
+  with its reason (`exhaustion_signals` is now `daily` and `4h`). The rationale reasons step by step, in 3-5 sentences.
+- Few-shot examples answer YES or NO per formation (decelerating, hooked, crossed), never for the stock
+  (replaces spec Section C's 3 YES and 3 NO verdicts).
+
+- The shared preamble (spec A1) asks about each stock from all four charts together; it is reworded in
+  `ai/coaching/preamble.md`.
+
 ## Failures
 - A failed screenshot or model call is retried in the next hourly run, up to 3 runs per name and session
   (replaces "don't retry screenshots").

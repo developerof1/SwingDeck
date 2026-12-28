@@ -34,11 +34,11 @@ def put(path, content, newline="\n"):
         f.write(data)
 
 
-def add_example(root, name, verdict, narrative="Because the chart shows it.", newline="\n", setup=SETUP):
+def add_example(root, name, narrative="Because the chart shows it.", newline="\n", setup=SETUP):
     folder = os.path.join(root, setup, "examples", name)
     for tf in contracts.TIMEFRAMES:
         put(os.path.join(folder, f"{tf}.png"), f"{name}-{tf}".encode())
-    put(os.path.join(folder, "rationale.txt"), f"VERDICT: {verdict}\n{narrative}\nSecond line.\n", newline)
+    put(os.path.join(folder, "rationale.txt"), f"{narrative}\nSecond line.\n", newline)
     return folder
 
 
@@ -65,15 +65,15 @@ def images(tmp_path):
 
 @pytest.fixture
 def coaching(root):
-    add_example(root, "AAA_1", "YES")
-    add_example(root, "BBB_1", "NO")
+    add_example(root, "AAA_1")
+    add_example(root, "BBB_1")
     return inference.load_coaching(SETUP, 2, root)
 
 
 def verdict(**changes):
     reply = {
         "ticker": "ALB", "verdict": "YES", "confidence": "high", "attention": True, "turn_stage": "hooked",
-        "exhaustion_signals": {k: "read" for k in ("volume", "candle_structure", "range", "macd", "divergence")},
+        "exhaustion_signals": {k: "read" for k in ("daily", "4h")},
         "strongest_signal": "4H hook", "rationale": "Selling is fading.",
         "timeframe_reads": {tf: "read" for tf in contracts.TIMEFRAMES},
     }
@@ -141,51 +141,49 @@ def test_a_setup_without_a_task_is_refused(root):
         inference.load_coaching("no_such_setup", 6, root)
 
 
-def test_examples_alternate_yes_and_no_and_are_capped(root):
-    for name, label in [("E_1", "NO"), ("C_1", "NO"), ("A_1", "NO"), ("D_1", "YES"), ("B_1", "YES"), ("F_1", "YES")]:
-        add_example(root, name, label)
+def test_examples_are_sent_in_folder_order_and_capped(root):
+    for name in ("E_1", "C_1", "A_1", "D_1", "B_1"):
+        add_example(root, name)
     picked = inference.load_coaching(SETUP, 4, root)
-    assert [(e.name, e.verdict) for e in picked.examples] == [
-        ("B_1", "YES"), ("A_1", "NO"), ("D_1", "YES"), ("C_1", "NO"),
-    ]
+    assert [e.name for e in picked.examples] == ["A_1", "B_1", "C_1", "D_1"]
     assert picked.blockers == []
-    assert picked.examples[0].ticker == "B"
+    assert picked.examples[0].ticker == "A"
     assert picked.examples[0].narrative == "Because the chart shows it.\nSecond line."
 
 
 def test_stubs_only_fill_the_gap_and_block_live_calls(root):
-    add_example(root, "stub_yes_1", "YES")
-    add_example(root, "stub_no_1", "NO")
-    add_example(root, "ZZZ_1", "NO")
+    add_example(root, "stub_1")
+    add_example(root, "stub_2")
+    add_example(root, "ZZZ_1")
     mixed = inference.load_coaching(SETUP, 2, root)
-    assert [e.name for e in mixed.examples] == ["ZZZ_1", "stub_yes_1"]
+    assert [e.name for e in mixed.examples] == ["ZZZ_1", "stub_1"]
     assert mixed.blockers == ["1 of the 2 selected examples are stubs", "1 real labeled example(s), 2 configured"]
-    add_example(root, "YYY_1", "YES")
+    add_example(root, "YYY_1")
     assert inference.load_coaching(SETUP, 2, root).blockers == []  # the stubs are still there, but not selected
 
 
 def test_a_stub_line_marks_a_renamed_folder(root):
-    folder = add_example(root, "AAA_1", "YES")
-    put(os.path.join(folder, "rationale.txt"), "STUB: not real\nVERDICT: YES\nwords")
+    folder = add_example(root, "AAA_1")
+    put(os.path.join(folder, "rationale.txt"), "STUB: not real\nwords")
     assert inference.load_coaching(SETUP, 1, root).examples[0].stub
 
 
 def test_fewer_real_examples_than_configured_blocks(root):
-    add_example(root, "AAA_1", "YES")
+    add_example(root, "AAA_1")
     assert inference.load_coaching(SETUP, 6, root).blockers == ["1 real labeled example(s), 6 configured"]
 
 
 @pytest.mark.parametrize("damage", [
     lambda folder: os.remove(os.path.join(folder, "1h.png")),
     lambda folder: os.rename(os.path.join(folder, "4h.png"), os.path.join(folder, "4H.png")),
-    lambda folder: put(os.path.join(folder, "rationale.txt"), "no verdict line"),
-    lambda folder: put(os.path.join(folder, "rationale.txt"), "VERDICT: MAYBE\nwords"),
-    lambda folder: put(os.path.join(folder, "rationale.txt"), "VERDICT: YES\n"),
-    lambda folder: put(os.path.join(folder, "rationale.txt"), b"VERDICT: YES\n\x97 not utf-8"),
+    lambda folder: put(os.path.join(folder, "rationale.txt"), "\n"),
+    lambda folder: put(os.path.join(folder, "rationale.txt"), "VERDICT: YES\nwords"),
+    lambda folder: put(os.path.join(folder, "rationale.txt"), "Daily: basing.\n verdict : no\n"),
+    lambda folder: put(os.path.join(folder, "rationale.txt"), b"words\n\x97 not utf-8"),
 ])
 def test_an_unusable_example_folder_blocks_instead_of_vanishing(root, damage):
-    add_example(root, "AAA_1", "YES")
-    damage(add_example(root, "BBB_1", "NO"))
+    add_example(root, "AAA_1")
+    damage(add_example(root, "BBB_1"))
     loaded = inference.load_coaching(SETUP, 1, root)
     assert [e.name for e in loaded.examples] == ["AAA_1"]
     assert len(loaded.blockers) == 1 and "BBB_1" in loaded.blockers[0]
@@ -194,7 +192,7 @@ def test_an_unusable_example_folder_blocks_instead_of_vanishing(root, damage):
 def test_hash_is_stable_across_machines_and_tracks_everything_but_the_ticker(tmp_path, images):
     def build(name, newline="\n"):
         base = make_coaching(str(tmp_path / name), newline)
-        add_example(base, "AAA_1", "YES", newline=newline)
+        add_example(base, "AAA_1", newline=newline)
         return base
 
     first = build("one")
@@ -208,7 +206,7 @@ def test_hash_is_stable_across_machines_and_tracks_everything_but_the_ticker(tmp
         ("preamble.md", "another preamble"),
         (os.path.join(SETUP, "rulebook.md"), "a rule"),
         (os.path.join(SETUP, "examples", "AAA_1", "daily.png"), b"another image"),
-        (os.path.join(SETUP, "examples", "AAA_1", "rationale.txt"), "VERDICT: NO\nanother reading"),
+        (os.path.join(SETUP, "examples", "AAA_1", "rationale.txt"), "another reading"),
     ]:
         base = str(tmp_path / "changed")
         shutil.copytree(first, base)
@@ -217,14 +215,13 @@ def test_hash_is_stable_across_machines_and_tracks_everything_but_the_ticker(tmp
         shutil.rmtree(base)
 
 
-def test_shipped_coaching_loads_with_balanced_stubs_and_blocks_live_calls():
+def test_shipped_coaching_loads_with_stubs_and_blocks_live_calls():
     config = contracts.load_config()
     for setup in config["setups"]:
         shipped = inference.load_coaching(setup, config["examples"])
         assert len(shipped.examples) == config["examples"]
         real = [e for e in shipped.examples if not e.stub]
         assert bool(shipped.blockers) == (len(real) < config["examples"])
-        assert [e.verdict for e in shipped.examples].count("YES") == config["examples"] // 2 or real
 
 
 # --- the request -----------------------------------------------------------------------------
@@ -331,7 +328,7 @@ def test_every_field_of_the_shared_format_is_required(coaching, images, field):
     ({"turn_stage": "turning"}, "turn_stage"),
     ({"rationale": "  "}, "rationale"),
     ({"ticker": "AAA"}, "ticker"),  # an example's ticker: the model read the wrong chart
-    ({"exhaustion_signals": {"volume": "read"}}, "candle_structure"),
+    ({"exhaustion_signals": {"daily": "read"}}, "4h"),
     ({"timeframe_reads": {"weekly": "w", "daily": "d", "4h": "f"}}, "1h"),
     ({"timeframe_reads": "all weak"}, "timeframe_reads"),
 ])
@@ -658,7 +655,7 @@ def png_head(width, height):
     (b"\xff\xd8\xff\xe0 jpeg", "JPEG"),
 ])
 def test_an_example_image_a_model_would_refuse_blocks(root, content, problem):
-    put(os.path.join(add_example(root, "AAA_1", "YES"), "daily.png"), content)
+    put(os.path.join(add_example(root, "AAA_1"), "daily.png"), content)
     blockers = inference.load_coaching(SETUP, 1, root).blockers
     if problem is None:
         assert blockers == []

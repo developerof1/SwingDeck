@@ -1,7 +1,8 @@
-# Labeled examples (few-shot set)
+# Chart-reading examples (few-shot set)
 
-These are sent to the model with every review. Live model calls stay blocked until there are at least as
-many real examples here as `examples:` in `ai/config.yaml` (6).
+These are sent to the model with every review. They show how you read formations: YES or NO answers whether one
+formation is there, never whether the stock is a YES. That verdict is the model's job. Live model calls stay blocked until there are at least as many real examples here as
+`examples:` in `ai/config.yaml` (6).
 
 **This repository is public**: everything you put here can be read by anyone.
 
@@ -20,25 +21,29 @@ many real examples here as `examples:` in `ai/config.yaml` (6).
 
    Use real PNG files that look like the ones the pipeline captures (same chart site, indicators and number
    of candles), so the examples match what the model is asked to judge. No side may be over 2000 px.
-3. Add `rationale.txt`: the verdict on its own line, then your reasoning in plain words.
+3. Add `rationale.txt`: for each timeframe, say YES or NO to each formation, with a few words on what shows it.
 
    ```
-   VERDICT: NO
-   Weekly selling is still accelerating: each down week is wider than the last, on rising volume.
-   4H stochastic is pointing straight down with no convergence.
+   Daily
+   Decelerating: YES - K is still falling, by much less each day
+   Hooked: NO - K has not moved up
+   Crossed: NO
+   4H
+   ...
    ```
 
-   The verdict is `YES` or `NO`. Everything below that line is sent to the model, so write only what the
-   charts show, not what SwingDeck's screener said about the name.
+   This shows the layout only; write what your own chart shows. A NO on a near miss teaches as much as a YES.
+   Do not judge the stock: no `VERDICT:` line, and nothing on whether to buy it. Everything in the file is sent to
+   the model, so leave out what SwingDeck's screener said about the name.
 
 ## Which ones are sent
 
 - Real examples always come first. Stubs only fill the gap while there are fewer real ones than configured.
-- They alternate YES and NO, each in folder-name order. Aim for half and half (3 and 3).
+- They are sent in folder-name order. Choose them so that each formation appears at least once as YES and once as NO.
 - With more real examples than configured, the later folder names are left out. To swap a weak example for a
   better one, delete the weak folder.
-- A folder with a missing or misnamed file, or no `VERDICT:` line, is skipped and blocks live calls until it
-  is fixed or removed.
+- A folder with a missing or misnamed file, an empty `rationale.txt` or a `VERDICT:` line is skipped and blocks
+  live calls until it is fixed or removed.
 
 ## Stubs
 

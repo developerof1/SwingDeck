@@ -1,6 +1,6 @@
 """One stateless vision-model call per ticker, with nothing the screener knows in it (spec 2.1, 2.3).
 
-load_coaching() reads a setup's prompts and labeled examples from ai/coaching/; build_messages() puts that
+load_coaching() reads a setup's prompts and chart-reading examples from ai/coaching/; build_messages() puts that
 static part first, so a provider can cache it, and this ticker's four charts last; review() sends it to one
 model (a block of ai/config.yaml) and returns the validated verdict JSON. Both kinds of model get the same
 prompt and images: `api: openai` is any OpenAI-compatible chat/completions endpoint, `api: anthropic` goes
@@ -24,7 +24,6 @@ import re
 import struct
 import time
 from dataclasses import dataclass
-from itertools import zip_longest
 
 import requests
 
@@ -39,22 +38,22 @@ REDACTED = "[redacted]"
 MAX_IMAGE_SIDE = 2000  # Anthropic's limit for each image when a request holds more than 20
 
 # Reply fields of the shared output format (spec A3) beyond the four every format must have.
-EXHAUSTION_KEYS = ("volume", "candle_structure", "range", "macd", "divergence")
+EXHAUSTION_KEYS = ("daily", "4h")  # seller exhaustion is judged, with its reason, on each
 
 # The words around the examples and the charts. Part of the request, so part of the coaching hash.
-EXAMPLE_INTRO = "Labeled example {number} of {total}: {ticker}."
-EXAMPLE_ANSWER = "Expected verdict: {verdict}. Rationale: {narrative}"
+EXAMPLE_INTRO = "Chart-reading example {number} of {total}: {ticker}."
+EXAMPLE_READING = "How these formations read: {narrative}"
 CHART_LABEL = "{ticker} - {timeframe} chart:"
 TICKER_ASK = "Now assess this stock: {ticker}."
 
 
 @dataclass(frozen=True)
 class Example:
-    """One labeled case: a folder with a PNG per timeframe and a rationale.txt."""
+    """One chart-reading case: a folder with a PNG per timeframe and a rationale.txt. It carries no verdict:
+    it shows how formations are read, and the judgment is the model's."""
 
     name: str  # folder name
     ticker: str
-    verdict: str  # one of contracts.VERDICTS
     narrative: str
     images: dict  # timeframe -> PNG path
     stub: bool  # a placeholder, not a case the user labeled
@@ -104,25 +103,18 @@ def _load_example(folder: str, name: str) -> Example:
         if problem:
             raise ValueError(f"{image} {problem}")
 
-    lines = _read_text(os.path.join(folder, "rationale.txt")).splitlines()
-    for number, line in enumerate(lines):
-        match = re.fullmatch(r"\s*verdict\s*:\s*(\w+)\s*", line, re.I)
-        if match:
-            break
-    else:
-        raise ValueError("rationale.txt has no 'VERDICT: YES' or 'VERDICT: NO' line")
-    verdict = match[1].upper()
-    narrative = "\n".join(lines[number + 1:]).strip()
-    if verdict not in contracts.VERDICTS or not narrative:
-        raise ValueError("rationale.txt needs 'VERDICT: YES' or 'VERDICT: NO', then the narrative below it")
+    narrative = _read_text(os.path.join(folder, "rationale.txt"))
+    if not narrative:
+        raise ValueError("rationale.txt is empty")
+    if re.search(r"^\s*verdict\s*:", narrative, re.I | re.M):
+        raise ValueError("rationale.txt states a verdict; describe the formations only")
 
     return Example(
         name=name,
         ticker=name.split("_")[0].upper(),
-        verdict=verdict,
         narrative=narrative,
         images={tf: os.path.join(folder, f"{tf}.png") for tf in contracts.TIMEFRAMES},
-        stub=name.lower().startswith("stub") or any(re.match(r"\s*STUB\b", line) for line in lines),
+        stub=name.lower().startswith("stub") or any(re.match(r"\s*STUB\b", line) for line in narrative.splitlines()),
     )
 
 
@@ -140,12 +132,6 @@ def _load_examples(examples_dir: str) -> tuple[list[Example], list[str]]:
         except ValueError as exc:
             problems.append(f"example folder '{name}' is unusable: {exc}")
     return examples, problems
-
-
-def _balanced(examples: list[Example], count: int) -> list[Example]:
-    """Up to `count` of them, alternating YES and NO for as long as both last."""
-    by_verdict = [[e for e in examples if e.verdict == v] for v in contracts.VERDICTS]
-    return [e for pair in zip_longest(*by_verdict) for e in pair if e][:max(count, 0)]
 
 
 def load_coaching(setup_id: str, example_count: int, coaching_dir: str = contracts.COACHING_DIR) -> Coaching:
@@ -166,8 +152,8 @@ def load_coaching(setup_id: str, example_count: int, coaching_dir: str = contrac
 
     found, blockers = _load_examples(os.path.join(setup_dir, "examples"))
     real = [e for e in found if not e.stub]
-    selected = _balanced(real, example_count)
-    selected += _balanced([e for e in found if e.stub], example_count - len(selected))  # only to fill the gap
+    selected = real[:max(example_count, 0)]
+    selected += [e for e in found if e.stub][:max(example_count - len(selected), 0)]  # only to fill the gap
 
     stubs = sum(e.stub for e in selected)
     if stubs:
@@ -202,7 +188,7 @@ def _example_parts(examples: list[Example]) -> list[dict]:
     for number, example in enumerate(examples, 1):
         parts.append(_text(EXAMPLE_INTRO.format(number=number, total=len(examples), ticker=example.ticker)))
         parts += _chart_parts(example.ticker, example.images)
-        parts.append(_text(EXAMPLE_ANSWER.format(verdict=example.verdict, narrative=example.narrative)))
+        parts.append(_text(EXAMPLE_READING.format(narrative=example.narrative)))
     return parts
 
 

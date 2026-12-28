@@ -236,10 +236,7 @@ def fake_post(url: str, **kwargs):
     result = {
         "ticker": _asked_ticker(kwargs["json"]), "verdict": "NO", "confidence": "low", "attention": False,
         "turn_stage": "oversold_no_decel",
-        "exhaustion_signals": {
-            "volume": "no change", "candle_structure": "dry run", "range": "stable", "macd": "flattening",
-            "divergence": "none",
-        },
+        "exhaustion_signals": {"daily": "dry run", "4h": "dry run"},
         "strongest_signal": "dry run", "rationale": "Dry run: no model was called.",
         "timeframe_reads": {tf: "dry run" for tf in contracts.TIMEFRAMES},
     }
