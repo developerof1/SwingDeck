@@ -12,7 +12,7 @@ no commentary outside the JSON.
     "4h": "shown or not yet, then why"
   },
   "strongest_signal": "which timeframe and pattern drove the verdict",
-  "rationale": "3-5 sentences, step by step: seller exhaustion on the daily, then on the 4H, then what the 1H and weekly add, then why that does or does not point to a burst",
+  "rationale": "Your judgment in 3-4 short sentences. Each states a conclusion, then 'because' and what you saw, naming the chart. Cover whether the selling is finished, how far along the turn is, what stands in the way of a 5% rise, and what would change your verdict. Describe the evidence in words, with no prices or indicator values.",
   "timeframe_reads": {
     "weekly": "one-line read",
     "daily": "one-line read",

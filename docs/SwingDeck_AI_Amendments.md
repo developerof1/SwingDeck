@@ -33,7 +33,8 @@ Replaces the question and the YES / NO text of spec A2 and part of A3; the wordi
   histogram heading down (below zero still lengthening; above zero visibly shrinking).
 - The prompt says how to read lower wicks, narrowing ranges and fading volume on the daily and the 4H.
 - `turn_stage` describes the daily stochastic. Seller exhaustion is judged separately on the daily and the 4H, each
-  with its reason (`exhaustion_signals` is now `daily` and `4h`). The rationale reasons step by step, in 3-5 sentences.
+  with its reason (`exhaustion_signals` is now `daily` and `4h`). The rationale, the only text the
+  dashboard shows, is the judgment in 3-4 sentences, each with its evidence in words and no values (2026-12-28).
 - An example is one timeframe chart (more are allowed); the stock being judged still gets all four.
 - Captured charts draw the EMAs as 21 turquoise, 50 brown, 200 red, matching the example charts. A yellow
   highlight on an example points to the formation.

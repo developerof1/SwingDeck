@@ -25,10 +25,10 @@ def notice(title: str, text: str) -> None:
 
 
 def ask_each(ticker: str, images: dict, coaching, config: dict) -> bool:
-    """True when both answered."""
+    """True when all answered. Sonnet is asked only here, to compare its reading with the live models'."""
     answered = True
-    for slot in ("primary", "backup"):
-        model = config[slot]
+    sonnet = {**config["backup"], "model": "claude-sonnet-5-6", "timeout_seconds": 240}
+    for model in (config["primary"], config["backup"], sonnet):
         started = time.time()
         try:
             key = os.environ.get(model["api_key_env"], "").strip()
