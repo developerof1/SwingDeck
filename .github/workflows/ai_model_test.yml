@@ -1,0 +1,41 @@
+# One-off pre-launch check of both models (ai/model_test.py). Delete before merging to main.
+# Runs when ai/model_test_ticker.txt is pushed to the branch.
+name: AI model test
+
+on:
+  push:
+    branches: [feature/ai-layer-v1]
+    paths: [ai/model_test_ticker.txt]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements-ai.txt
+          playwright install --with-deps chromium
+
+      - name: Ask both models
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: python -m ai.model_test "$(cat ai/model_test_ticker.txt)" --shots charts
+
+      - name: Keep the charts the models saw
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: charts
+          path: charts/*.png
+          if-no-files-found: ignore
