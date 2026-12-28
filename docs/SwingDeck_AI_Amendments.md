@@ -21,6 +21,11 @@ Decisions that change `SwingDeck_AI_Master_SPEC.md`. Where the two disagree, thi
 - Live since 2026-12-28 (`live_calls: true`). No call is made while it is false, or while a setup has fewer
   real labeled examples than configured. The stub folders are deleted.
 
+## Workflows (2026-12-28)
+- The AI review is its own workflow, **AI Eval** (`.github/workflows/ai_eval.yml`), not a second job inside
+  Daily Eval as spec 2.6 has it. It starts when a refresh succeeds, and can be run by hand;
+  `ai_tickers` is now its input.
+
 ## Short Bursts judgment (2026-12-27)
 Replaces the question and the YES / NO text of spec A2 and part of A3; the wording is in
 `ai/coaching/short_bursts/task.md`.

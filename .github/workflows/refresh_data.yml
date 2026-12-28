@@ -1,4 +1,4 @@
-name: Daily Data Refresh
+name: Daily Eval
 
 on:
   schedule:
@@ -25,10 +25,6 @@ on:
     inputs:
       tickers:
         description: "Comma-separated tickers to debug (e.g. NVDA). Leave blank for all watchlists - blank runs are the only ones that update results/*.json."
-        required: false
-        default: ""
-      ai_tickers:
-        description: "Comma-separated tickers for the AI review to do again, Primed or not. Leave blank normally."
         required: false
         default: ""
 
@@ -74,63 +70,3 @@ jobs:
           git commit -m "[data] daily refresh $(date -u +%Y-%m-%d)"
           git pull --rebase origin main
           git push
-
-  # AI chart review of Primed names (docs/SwingDeck_AI_Master_SPEC.md 2.6). It reads what the refresh job
-  # committed and writes only ai/logs/, so its failure never affects the screening results.
-  ai_review:
-    needs: refresh
-    if: ${{ github.event.inputs.tickers == '' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 55
-    concurrency:
-      group: ai-review
-      cancel-in-progress: false
-    env:
-      AI_TICKERS: ${{ github.event.inputs.ai_tickers }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main  # includes the results the refresh job has just pushed
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install dependencies
-        run: pip install requests pyyaml
-
-      - name: Count names to review
-        id: pending
-        run: python -m ai.orchestrator --pending --tickers "$AI_TICKERS"
-
-      - name: Install the browser
-        if: ${{ steps.pending.outputs.count != '0' }}
-        run: |
-          pip install -r requirements-ai.txt
-          playwright install --with-deps chromium
-
-      - name: Review
-        if: ${{ steps.pending.outputs.count != '0' }}
-        timeout-minutes: 45  # above run_minutes in ai/config.yaml plus the slowest single name
-        env:
-          # Which secrets are used is set in ai/config.yaml (api_key_env of each model).
-          AI_API_KEY: ${{ secrets[steps.pending.outputs.key_name] }}
-          AI_BACKUP_API_KEY: ${{ secrets[steps.pending.outputs.backup_key_name] }}
-        run: python -m ai.orchestrator --tickers "$AI_TICKERS"
-
-      - name: Commit and push verdicts
-        if: ${{ always() && steps.pending.outputs.count != '0' }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add ai/logs/
-          if git diff --cached --quiet; then
-            echo "No verdicts to commit"
-            exit 0
-          fi
-          git commit -m "[data] ai review $(date -u +%Y-%m-%d)"
-          for attempt in 1 2 3; do
-            git pull --rebase origin main && git push && exit 0
-            sleep 10
-          done
-          exit 1

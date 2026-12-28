@@ -91,7 +91,7 @@ Waiting for the nightly cron leaves the new watchlist with no results until the 
 scheduled run. Trigger it immediately instead:
 
 ```bash
-gh workflow run "Daily Data Refresh"
+gh workflow run "Daily Eval"
 ```
 
 (repo `developerof1/SwingDeck`, workflow file `.github/workflows/refresh_data.yml`). Leave
