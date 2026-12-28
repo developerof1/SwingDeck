@@ -56,8 +56,7 @@ The one automatic NO: selling on the weekly is still accelerating. That is
 so if either of these is true:
 - The weekly K is still falling and shows no visible slowing.
 - The weekly MACD histogram is heading down. Below zero, the bars are still
-  getting longer. Above zero, they are shrinking by as much as, or more than,
-  the week before.
+  getting longer. Above zero, they are visibly shrinking.
 
 Confidence is how sure you are of your answer, whether it is YES or NO.
 

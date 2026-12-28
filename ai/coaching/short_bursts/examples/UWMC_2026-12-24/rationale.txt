@@ -1,0 +1,6 @@
+Selling still accelerating: YES - weekly K keeps falling, now 5.88 below D (9.60), with no slowing, flattening or turn. The MACD histogram is above zero and visibly shrinking.
+Decelerating: NO - K is not slowing.
+Hooked: NO - K has not turned up.
+Crossed: NO - K is below D.
+Very close: NO - K is a few points under D but still falling, not closing in.
+Support at an EMA: NO - price is below the 21, 50 and 200 EMAs.
