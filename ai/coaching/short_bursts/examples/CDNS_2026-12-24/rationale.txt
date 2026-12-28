@@ -1,0 +1,5 @@
+Crossed: YES - K (12.30) has just crossed above D (8.20) on the latest candle.
+Hooked: NO - K is already above D.
+Decelerating: NO - K has turned up and is no longer falling.
+Very close: NO - it has already crossed.
+Support at an EMA: NO - price is well below the 21, 50 and 200 EMAs.

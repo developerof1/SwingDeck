@@ -63,5 +63,7 @@ Confidence is how sure you are of your answer, whether it is YES or NO.
 
 In the examples that follow, YES and NO answer whether one formation is
 present on a chart, such as a deceleration, a hook or a cross. They are never
-a judgment of the stock. Use them to see what each formation looks like, then
-make your own judgment of the stock in front of you.
+a judgment of the stock. A yellow highlight on an example only points to the
+formation; the charts you judge have none. Use the examples to see what each
+formation looks like, then make your own judgment of the stock in front of
+you.

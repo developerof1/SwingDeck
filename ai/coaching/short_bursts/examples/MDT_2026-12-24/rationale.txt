@@ -1,0 +1,4 @@
+Support at an EMA: YES - price came down from above; two candles before the latest, the low dipped just under the 200 EMA (about 90) and the candle closed back above it. The next two candles closed higher.
+Crossed: YES - K (20.90) has just crossed above D (18.42) on the latest candle.
+Hooked: NO - K is already above D.
+Very close: NO - it has already crossed.

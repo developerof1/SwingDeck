@@ -36,6 +36,8 @@ Replaces the question and the YES / NO text of spec A2 and part of A3; the wordi
 - `turn_stage` describes the daily stochastic. Seller exhaustion is judged separately on the daily and the 4H, each
   with its reason (`exhaustion_signals` is now `daily` and `4h`). The rationale reasons step by step, in 3-5 sentences.
 - An example is one timeframe chart (more are allowed); the stock being judged still gets all four.
+- Captured charts draw the EMAs as 21 turquoise, 50 brown, 200 red, matching the example charts. A yellow
+  highlight on an example points to the formation.
 - Few-shot examples answer YES or NO per formation (decelerating, hooked, crossed), never for the stock
   (replaces spec Section C's 3 YES and 3 NO verdicts).
 

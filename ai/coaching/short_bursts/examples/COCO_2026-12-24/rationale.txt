@@ -1,0 +1,3 @@
+Very close: YES - K (27.58) and D (27.60) are almost touching, with K rising into D.
+Hooked: YES - K has turned up and is still below D.
+Crossed: NO - K is not yet above D.

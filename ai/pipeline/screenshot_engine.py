@@ -37,7 +37,7 @@ INTERVALS = {
 }
 PRESET_TIMEFRAME = "daily"  # the page loads on this one; the others are picked from the dropdown
 
-EMAS = ((21, "#1f77ff"), (50, "#ff9900"), (200, "#8e24aa"))  # period, line color
+EMAS = ((21, "#00bcd4"), (50, "#8d5524"), (200, "#ff0000"))  # period, line color: turquoise, brown, red
 ZWNJ = "\u200c"  # ChartIQ wraps study names in zero-width non-joiners
 
 # Waits in milliseconds. The chart draws to a canvas and gives no "ready" event.

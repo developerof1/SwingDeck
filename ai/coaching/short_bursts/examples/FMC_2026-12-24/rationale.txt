@@ -1,0 +1,4 @@
+Decelerating: YES - K went 42.04, 19.16, 10.29: still falling, but the last drop (9 points) is much smaller than the one before (23).
+Hooked: NO - K is still falling; no turn up yet.
+Crossed: NO - K (10.29) is below D (23.83).
+Very close: NO - K is well below D.
