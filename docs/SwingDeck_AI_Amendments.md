@@ -46,6 +46,7 @@ Replaces the question and the YES / NO text of spec A2 and part of A3; the wordi
 ## Failures
 - A failed screenshot or model call is retried in the next hourly run, up to 3 runs per name and session
   (replaces "don't retry screenshots").
+- Within a run, a chart that fails is tried once more, and a browser that has crashed is restarted.
 - Failed attempts take none of the 3 verdict slots in the rolling window.
 
 ## Output

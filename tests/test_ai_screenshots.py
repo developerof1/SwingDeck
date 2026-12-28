@@ -118,6 +118,12 @@ class FakeBrowser:
         self.broken, self.unavailable, self.image = broken, unavailable, image or png()
         self.contexts, self.urls, self.picked = [], [], []
 
+    def is_connected(self):
+        return True
+
+    def close(self):
+        pass
+
     def new_context(self, **kwargs):
         context, page = MagicMock(), MagicMock()
         context.new_page.return_value = page
@@ -151,7 +157,7 @@ class FakeBrowser:
 
 def engine_with(browser):
     engine = se.ScreenshotEngine(BARS)
-    engine._browser = browser
+    engine._browser, engine._open = browser, True
     return engine
 
 
@@ -167,11 +173,11 @@ def test_capture_returns_the_four_charts_in_order(tmp_path):
     assert all(context.close.called for context in browser.contexts)
 
 
-def test_a_failed_chart_raises_without_a_retry(tmp_path):
+def test_a_failed_chart_is_tried_once_more_then_raises(tmp_path):
     browser = FakeBrowser(broken="4h")
     with pytest.raises(contracts.ScreenshotError, match="NVDA 4h: window shows 125 candles, wanted 126"):
         engine_with(browser).capture("NVDA", str(tmp_path))
-    assert len(browser.contexts) == 3  # weekly, daily, one try at 4h; 1h is not attempted
+    assert len(browser.contexts) == 4  # weekly, daily, two tries at 4h; 1h is not attempted
     assert all(context.close.called for context in browser.contexts)
     assert sorted(p.name for p in tmp_path.iterdir()) == ["NVDA_daily.png", "NVDA_weekly.png"]
 
@@ -192,6 +198,32 @@ def test_browser_errors_become_a_short_screenshot_error(tmp_path):
     with pytest.raises(contracts.ScreenshotError, match="NVDA weekly: Timeout 30000ms exceeded. Call log:") as caught:
         engine_with(browser).capture("NVDA", str(tmp_path))
     assert len(str(caught.value)) < 350 and "\n" not in str(caught.value)
+
+
+def test_a_chart_that_fails_once_is_captured_on_the_second_try(tmp_path):
+    browser = FakeBrowser()
+    real, calls = browser.new_context, []
+
+    def flaky(**kwargs):
+        calls.append(1)
+        if len(calls) == 4:  # the first try at the 1h chart
+            raise TimeoutError("Target crashed")
+        return real(**kwargs)
+
+    browser.new_context = flaky
+    assert list(engine_with(browser).capture("NVDA", str(tmp_path))) == list(contracts.TIMEFRAMES)
+    assert len(calls) == 5
+
+
+def test_a_browser_that_has_died_is_replaced_and_its_failing_close_is_ignored(tmp_path, monkeypatch):
+    dead = MagicMock()
+    dead.is_connected.return_value = False
+    dead.close.side_effect = RuntimeError("Connection closed while reading from the driver")
+    engine = engine_with(dead)
+    fresh = FakeBrowser()
+    monkeypatch.setattr(engine, "_start", lambda: setattr(engine, "_browser", fresh))
+    assert len(engine.capture("NVDA", str(tmp_path))) == 4
+    assert len(fresh.contexts) == 4 and not dead.new_context.called
 
 
 def test_capture_needs_the_context_manager(tmp_path):

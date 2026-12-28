@@ -38,6 +38,7 @@ INTERVALS = {
 PRESET_TIMEFRAME = "daily"  # the page loads on this one; the others are picked from the dropdown
 
 EMAS = ((21, "#00bcd4"), (50, "#8d5524"), (200, "#ff0000"))  # period, line color: turquoise, brown, red
+SHOT_TRIES = 2  # per chart, inside one run
 ZWNJ = "\u200c"  # ChartIQ wraps study names in zero-width non-joiners
 
 # Waits in milliseconds. The chart draws to a canvas and gives no "ready" event.
@@ -57,6 +58,10 @@ ZOOM_JS = """bars => {
         studies: Object.keys(stx.layout.studies || {}),
     };
 }"""
+
+
+def _short(exc: Exception) -> str:
+    return " ".join(str(exc).split())[:300]  # Playwright errors carry a long call log
 
 
 def yahoo_symbol(ticker: str) -> str:
@@ -166,15 +171,18 @@ def verify_png(png: bytes) -> None:
 
 
 class ScreenshotEngine:
-    """Owns the Playwright browser. Use as a context manager, one for all the names in a run."""
+    """Owns the Playwright browser. Use as a context manager, one for all the names in a run. A chart
+    that fails is tried once more, and a browser that has died (a heavy chart page can crash it) is
+    replaced, so one bad chart cannot take the rest of the run with it."""
 
     def __init__(self, bars: dict[str, int]):
         """`bars`: candles shown per timeframe (config key `bars`)."""
         self._bars = {timeframe: int(bars[timeframe]) for timeframe in contracts.TIMEFRAMES}
         self._playwright = None
         self._browser = None
+        self._open = False
 
-    def __enter__(self) -> "ScreenshotEngine":
+    def _start(self) -> None:
         from playwright.sync_api import sync_playwright  # here so the module imports without Playwright
 
         self._playwright = sync_playwright().start()
@@ -182,34 +190,57 @@ class ScreenshotEngine:
             self._browser = self._playwright.chromium.launch(headless=True)
         except BaseException:
             self._playwright.stop()
+            self._playwright = None
             raise
+
+    def _stop(self) -> None:
+        """Closing a browser that has crashed raises; that must not fail a run whose work is done."""
+        for owner, method in ((self._browser, "close"), (self._playwright, "stop")):
+            if owner is not None:
+                try:
+                    getattr(owner, method)()
+                except Exception as exc:  # noqa: BLE001
+                    print(f"Browser {method} failed: {type(exc).__name__}")
+        self._browser = self._playwright = None
+
+    def __enter__(self) -> "ScreenshotEngine":
+        self._start()
+        self._open = True
         return self
 
     def __exit__(self, *exc) -> None:
-        try:
-            self._browser.close()
-        finally:
-            self._playwright.stop()
-            self._browser = self._playwright = None
+        self._open = False
+        self._stop()
 
     def capture(self, ticker: str, out_dir: str) -> dict[str, str]:
         """{timeframe: PNG path} for all of contracts.TIMEFRAMES, written into `out_dir`. Raises
         contracts.ScreenshotError at the first timeframe that cannot be captured correctly."""
-        if self._browser is None:
+        if not self._open:
             raise RuntimeError("ScreenshotEngine must be used as a context manager")
         paths = {}
         for timeframe in contracts.TIMEFRAMES:
             try:
-                png = self._shoot(yahoo_symbol(ticker), timeframe)
+                png = self._shoot_retrying(yahoo_symbol(ticker), timeframe)
                 os.makedirs(out_dir, exist_ok=True)
                 path = os.path.join(out_dir, f"{ticker}_{timeframe}.png")
                 with open(path, "wb") as f:
                     f.write(png)
             except Exception as exc:
-                detail = " ".join(str(exc).split())[:300]  # Playwright errors carry a long call log
-                raise contracts.ScreenshotError(f"{ticker} {timeframe}: {detail}") from exc
+                raise contracts.ScreenshotError(f"{ticker} {timeframe}: {_short(exc)}") from exc
             paths[timeframe] = path
         return paths
+
+    def _shoot_retrying(self, symbol: str, timeframe: str) -> bytes:
+        for attempt in range(1, SHOT_TRIES + 1):
+            try:
+                if self._browser is None or not self._browser.is_connected():
+                    self._stop()
+                    self._start()
+                return self._shoot(symbol, timeframe)
+            except Exception as exc:
+                if attempt == SHOT_TRIES:
+                    raise
+                print(f"{symbol} {timeframe}: try {attempt} failed ({_short(exc)}); trying again")
 
     def _shoot(self, symbol: str, timeframe: str) -> bytes:
         """One verified chart image, from a fresh browser context so no layout carries over."""
