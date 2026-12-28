@@ -24,6 +24,21 @@ Your tools. No single one settles the question; weigh them together.
 - Divergence: price making a lower low while the stochastic or MACD makes a
   higher low. Strong support, not required.
 
+How to read three of these. Do this on the daily and the 4-hour, looking at
+the latest candles one at a time. If a candle is too small to read, say so
+rather than guess.
+- Lower wicks: on each of the last 3 to 5 candles, find the low, the body and
+  the close. A lower wick at least as long as the body, with the close in the
+  upper half of the candle, means price was pushed back up. It counts most
+  near the low of the selloff. A close near the candle's low shows the
+  opposite.
+- Narrowing ranges: compare the height of the last 3 candles, high to low
+  including wicks, with the candles of the previous 20 or so. Clearly shorter
+  candles mean the fall is losing force.
+- Volume fading: compare the red volume bars of the last 3 down candles with
+  those of earlier down candles in the last 20 or so. Clearly shorter bars
+  mean fewer sellers.
+
 How I read it. This is guidance, not a checklist: weigh it heavily, and if
 your call departs from it, say where and why.
 - The daily is where the call is made. The 4-hour, 1-hour and weekly say how
@@ -37,7 +52,12 @@ your call departs from it, say where and why.
 - A weekly that is turning up or flattening supports the call; a weekly still
   falling weakens it.
 
-The one automatic NO: selling on the weekly is still accelerating.
+The one automatic NO: selling on the weekly is still accelerating. That is
+so if either of these is true:
+- The weekly K is still falling and shows no visible slowing.
+- The weekly MACD histogram is heading down. Below zero, the bars are still
+  getting longer. Above zero, they are shrinking by as much as, or more than,
+  the week before.
 
 Confidence is how sure you are of your answer, whether it is YES or NO.
 

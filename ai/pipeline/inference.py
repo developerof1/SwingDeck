@@ -49,13 +49,13 @@ TICKER_ASK = "Now assess this stock: {ticker}."
 
 @dataclass(frozen=True)
 class Example:
-    """One chart-reading case: a folder with a PNG per timeframe and a rationale.txt. It carries no verdict:
+    """One chart-reading case: a folder with a rationale.txt and a PNG for one or more timeframes. It carries no verdict:
     it shows how formations are read, and the judgment is the model's."""
 
     name: str  # folder name
     ticker: str
     narrative: str
-    images: dict  # timeframe -> PNG path
+    images: dict  # timeframe -> PNG path, only for the charts the example has
     stub: bool  # a placeholder, not a case the user labeled
 
 
@@ -94,14 +94,19 @@ def _image_problem(path: str) -> str | None:
 def _load_example(folder: str, name: str) -> Example:
     """Raises ValueError saying what is wrong with the folder."""
     present = set(os.listdir(folder))  # exact names: "4H.png" would load on Windows but not on the Linux runner
-    images = [f"{tf}.png" for tf in contracts.TIMEFRAMES]
-    missing = [n for n in (*images, "rationale.txt") if n not in present]
-    if missing:
-        raise ValueError(f"missing {', '.join(missing)}")
-    for image in images:
-        problem = _image_problem(os.path.join(folder, image))
+    names = {f"{tf}.png": tf for tf in contracts.TIMEFRAMES}
+    stray = sorted(n for n in present if n.lower().endswith(".png") and n not in names)
+    if stray:
+        raise ValueError(f"{', '.join(stray)}: a chart must be named {', '.join(names)}")
+    images = {tf: os.path.join(folder, name) for name, tf in names.items() if name in present}
+    if not images:
+        raise ValueError(f"no chart ({', '.join(names)})")
+    if "rationale.txt" not in present:
+        raise ValueError("missing rationale.txt")
+    for path in images.values():
+        problem = _image_problem(path)
         if problem:
-            raise ValueError(f"{image} {problem}")
+            raise ValueError(f"{os.path.basename(path)} {problem}")
 
     narrative = _read_text(os.path.join(folder, "rationale.txt"))
     if not narrative:
@@ -113,7 +118,7 @@ def _load_example(folder: str, name: str) -> Example:
         name=name,
         ticker=name.split("_")[0].upper(),
         narrative=narrative,
-        images={tf: os.path.join(folder, f"{tf}.png") for tf in contracts.TIMEFRAMES},
+        images=images,
         stub=name.lower().startswith("stub") or any(re.match(r"\s*STUB\b", line) for line in narrative.splitlines()),
     )
 
@@ -173,9 +178,9 @@ def _text(text: str) -> dict:
     return {"type": "text", "text": text}
 
 
-def _chart_parts(ticker: str, images: dict[str, str]) -> list[dict]:
+def _chart_parts(ticker: str, images: dict[str, str], timeframes=contracts.TIMEFRAMES) -> list[dict]:
     parts = []
-    for tf in contracts.TIMEFRAMES:
+    for tf in timeframes:
         with open(images[tf], "rb") as f:
             data = base64.b64encode(f.read()).decode("ascii")
         parts.append(_text(CHART_LABEL.format(ticker=ticker, timeframe=tf)))
@@ -187,7 +192,8 @@ def _example_parts(examples: list[Example]) -> list[dict]:
     parts = []
     for number, example in enumerate(examples, 1):
         parts.append(_text(EXAMPLE_INTRO.format(number=number, total=len(examples), ticker=example.ticker)))
-        parts += _chart_parts(example.ticker, example.images)
+        shown = [tf for tf in contracts.TIMEFRAMES if tf in example.images]
+        parts += _chart_parts(example.ticker, example.images, shown)
         parts.append(_text(EXAMPLE_READING.format(narrative=example.narrative)))
     return parts
 

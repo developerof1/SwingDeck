@@ -174,7 +174,8 @@ def test_fewer_real_examples_than_configured_blocks(root):
 
 
 @pytest.mark.parametrize("damage", [
-    lambda folder: os.remove(os.path.join(folder, "1h.png")),
+    lambda folder: [os.remove(os.path.join(folder, f"{tf}.png")) for tf in contracts.TIMEFRAMES],
+    lambda folder: os.remove(os.path.join(folder, "rationale.txt")),
     lambda folder: os.rename(os.path.join(folder, "4h.png"), os.path.join(folder, "4H.png")),
     lambda folder: put(os.path.join(folder, "rationale.txt"), "\n"),
     lambda folder: put(os.path.join(folder, "rationale.txt"), "VERDICT: YES\nwords"),
@@ -243,6 +244,19 @@ def test_messages_put_the_static_prefix_first_and_this_tickers_charts_last(coach
     ]
     other = inference.build_messages(coaching, "NVDA", images)[1]["content"]
     assert other[:-9] == content[:-9]
+
+
+def test_an_example_may_be_one_chart_while_the_judged_ticker_has_all_four(root, images):
+    folder = add_example(root, "AAA_1")
+    for tf in contracts.TIMEFRAMES:
+        if tf != "4h":
+            os.remove(os.path.join(folder, f"{tf}.png"))
+    loaded = inference.load_coaching(SETUP, 1, root)
+    assert loaded.blockers == []
+    content = inference.build_messages(loaded, "ALB", images)[1]["content"]
+    urls = [p["image_url"]["url"] for p in content if p["type"] == "image_url"]
+    assert urls == [data_url(b"AAA_1-4h")] + [data_url(f"subject-{tf}".encode()) for tf in contracts.TIMEFRAMES]
+    assert [p["text"] for p in content[:2]] == ["Chart-reading example 1 of 1: AAA.", "AAA - 4h chart:"]
 
 
 def test_request_carries_only_model_messages_and_settings(coaching, images):

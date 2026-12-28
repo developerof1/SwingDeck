@@ -29,9 +29,13 @@ Replaces the question and the YES / NO text of spec A2 and part of A3; the wordi
 - Indicators, volume, seller exhaustion, EMA distance and support, MACD and divergence are tools, weighed together,
   with the model's own knowledge of technical analysis and nothing it remembers about the company.
 - The user's conditions are guidance, not rules; the model says where it departs from them. The one automatic NO
-  is weekly selling still accelerating.
+  is weekly selling still accelerating: the weekly K falling with no visible slowing, or the weekly MACD
+  histogram heading down (below zero still lengthening; above zero shrinking by as much or more than the week
+  before).
+- The prompt says how to read lower wicks, narrowing ranges and fading volume on the daily and the 4H.
 - `turn_stage` describes the daily stochastic. Seller exhaustion is judged separately on the daily and the 4H, each
   with its reason (`exhaustion_signals` is now `daily` and `4h`). The rationale reasons step by step, in 3-5 sentences.
+- An example is one timeframe chart (more are allowed); the stock being judged still gets all four.
 - Few-shot examples answer YES or NO per formation (decelerating, hooked, crossed), never for the stock
   (replaces spec Section C's 3 YES and 3 NO verdicts).
 

@@ -10,26 +10,22 @@ formation is there, never whether the stock is a YES. That verdict is the model'
 
 1. Make a folder here named `<TICKER>_<anything>`, for example `AAP_2026-12-10`. The part before the first
    `_` is the ticker the model is told. Do not start the name with `stub`, `_` or `.`.
-2. Put the four charts of that ticker at that one point in time in it, with exactly these lower-case names:
+2. Put a chart of that ticker in it. One chart is enough, named for its timeframe, in exactly these lower-case
+   names:
 
    ```
-   weekly.png
-   daily.png
-   4h.png
-   1h.png
+   weekly.png   daily.png   4h.png   1h.png
    ```
 
    Use real PNG files that look like the ones the pipeline captures (same chart site, indicators and number
    of candles), so the examples match what the model is asked to judge. No side may be over 2000 px.
-3. Add `rationale.txt`: for each timeframe, say YES or NO to each formation, with a few words on what shows it.
+3. Add `rationale.txt`: say YES or NO to each formation that the chart shows or nearly shows, with a few words on
+   what shows it.
 
    ```
-   Daily
    Decelerating: YES - K is still falling, by much less each day
    Hooked: NO - K has not moved up
    Crossed: NO
-   4H
-   ...
    ```
 
    This shows the layout only; write what your own chart shows. A NO on a near miss teaches as much as a YES.
@@ -42,7 +38,7 @@ formation is there, never whether the stock is a YES. That verdict is the model'
 - They are sent in folder-name order. Choose them so that each formation appears at least once as YES and once as NO.
 - With more real examples than configured, the later folder names are left out. To swap a weak example for a
   better one, delete the weak folder.
-- A folder with a missing or misnamed file, an empty `rationale.txt` or a `VERDICT:` line is skipped and blocks
+- A folder with no chart, a misnamed chart, no `rationale.txt`, an empty `rationale.txt` or a `VERDICT:` line is skipped and blocks
   live calls until it is fixed or removed.
 
 ## Stubs
