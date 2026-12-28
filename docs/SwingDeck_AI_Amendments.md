@@ -18,8 +18,8 @@ Decisions that change `SwingDeck_AI_Master_SPEC.md`. Where the two disagree, thi
 - Both blocks are config (`ai/config.yaml`). Gemma requests stay at least 60 seconds apart (free limit 16K
   tokens a minute). A run starts no new name after `run_minutes`; the next hourly run takes the rest.
 - The number of few-shot examples is config.
-- No live model call until `live_calls` is true in the config and the real labeled examples are in (stub
-  examples block live calls).
+- Live since 2026-12-28 (`live_calls: true`). No call is made while it is false, or while a setup has fewer
+  real labeled examples than configured. The stub folders are deleted.
 
 ## Short Bursts judgment (2026-12-27)
 Replaces the question and the YES / NO text of spec A2 and part of A3; the wording is in

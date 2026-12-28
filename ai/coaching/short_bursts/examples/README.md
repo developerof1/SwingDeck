@@ -43,6 +43,5 @@ formation is there, never whether the stock is a YES. That verdict is the model'
 
 ## Stubs
 
-The `stub_*` folders hold grey placeholder images so the pipeline can be tested before the real examples are
-in. A folder counts as a stub when its name starts with `stub` or a line of its `rationale.txt` starts with
-`STUB`. Delete them once your own examples are in.
+A stub is a placeholder used to test the pipeline without a real example. A folder counts as one when its name
+starts with `stub` or a line of its `rationale.txt` starts with `STUB`.

@@ -1,7 +1,7 @@
 # SwingDeck AI chart review (docs/SwingDeck_AI_Master_SPEC.md, amended by docs/SwingDeck_AI_Amendments.md).
 ai:
   behavior: flag          # V1 flags only, never changes a status ("demote" is not built)
-  live_calls: false       # keep false until a model passes the chart-judgment test and the real examples are in
+  live_calls: true        # false stops every model call
   setups: [short_bursts]  # a listed setup is active only if ai/coaching/<id>/task.md exists
 
   # Each name goes to `primary` first. `backup` is asked only after every try of the primary has failed.

@@ -216,13 +216,13 @@ def test_hash_is_stable_across_machines_and_tracks_everything_but_the_ticker(tmp
         shutil.rmtree(base)
 
 
-def test_shipped_coaching_loads_with_stubs_and_blocks_live_calls():
+def test_shipped_coaching_is_ready_for_live_calls():
     config = contracts.load_config()
     for setup in config["setups"]:
         shipped = inference.load_coaching(setup, config["examples"])
         assert len(shipped.examples) == config["examples"]
-        real = [e for e in shipped.examples if not e.stub]
-        assert bool(shipped.blockers) == (len(real) < config["examples"])
+        assert not any(e.stub for e in shipped.examples)
+        assert shipped.blockers == []
 
 
 # --- the request -----------------------------------------------------------------------------
@@ -650,7 +650,7 @@ def test_the_shipped_models_are_gemma_then_haiku():
         "anthropic", "claude-haiku-5-5", "ANTHROPIC_API_KEY",
     )
     assert "temperature" not in backup and primary["retries"] == 2
-    assert primary["min_seconds_between_requests"] >= 60 and config["live_calls"] is False
+    assert primary["min_seconds_between_requests"] >= 60 and config["live_calls"] is True
     shared = inference.load_coaching(config["setups"][0], 0).system_prompt
     assert all(f"- {stage}: " in shared for stage in contracts.TURN_STAGES)
 
