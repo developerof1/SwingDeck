@@ -34,6 +34,7 @@ MESSAGE_KEY = "ai_message"  # (slot, kind, text): the outcome of the last action
 
 TAB_QUEUE, TAB_ALL = "Review Queue", "All Verdicts"
 FLAG = "**AI**"  # the indicator on the header badge and the rows; CSS below draws it wide and heavy
+STAR = "\u2605"  # on the header badge, ahead of the count of high-conviction names
 CLOSE_KEY = "sd_ai_panel_close"
 THUMBS = {"up": "\U0001f44d", "down": "\U0001f44e"}
 ERROR_LINES = {
@@ -51,6 +52,9 @@ CSS = """
    open header's margin) so it stays centred when the title wraps. */
 .sd-setup-header-ai {
     padding-right: 6rem;
+}
+.sd-setup-header-ai.sd-setup-header-ai-star {
+    padding-right: 8.5rem;  /* the badge also carries the star count */
 }
 div[class*="st-key-sd_ai_badge_"] {
     position: absolute !important;
@@ -89,6 +93,9 @@ div[class*="st-key-sd_ai_badge_"] button:hover {
         flex-shrink: 1;
         min-width: 0;
         margin-right: -5rem;
+    }
+    .sd-setup-header-ai-star .sd-setup-pills {
+        margin-right: -7.5rem;
     }
     div[class*="st-key-sd_ai_badge_"] {
         top: 0.75rem;
@@ -315,8 +322,7 @@ class SetupReviews:
     label: str
     records: list[dict]  # as logged; the flyout applies the rolling window itself after each dismiss
     with_entries: frozenset[str]
-    queued: frozenset[str]
-    queue_count: int
+    queued: frozenset[str]  # names with a high-conviction entry not yet dismissed
     get_store: StoreFactory
 
 
@@ -337,7 +343,6 @@ class Reviews:
             records=records,
             with_entries=frozenset(r["ticker"] for r in window),
             queued=frozenset(r["ticker"] for r in queue),
-            queue_count=len(queue),
             get_store=self.get_store,
         )
 
@@ -357,10 +362,12 @@ def load(repo_root: str, watchlist_tickers: set[str], get_store: StoreFactory) -
 # --- dashboard controls -----------------------------------------------------------------------
 
 
-def badge_button(reviews: SetupReviews, key_suffix: str, is_open: bool) -> None:
-    """The header's entry to the flyout. Call inside the header's container, only when there are entries."""
+def badge_button(reviews: SetupReviews, key_suffix: str, is_open: bool, names_on_board: int) -> None:
+    """The header's entry to the flyout. Call inside the header's container, only when there are entries.
+    `names_on_board` is how many rows carry a flag. The star count can include a name that has left the board."""
     state = "open" if is_open else "closed"
-    if st.button(f"{FLAG} {reviews.queue_count}", key=f"sd_ai_badge_{state}_{key_suffix}"):
+    starred = f" {STAR} {len(reviews.queued)}" if reviews.queued else ""
+    if st.button(f"{FLAG} {names_on_board}{starred}", key=f"sd_ai_badge_{state}_{key_suffix}"):
         _open_flyout(reviews, None)
 
 

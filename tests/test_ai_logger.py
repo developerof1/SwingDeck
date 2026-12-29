@@ -8,9 +8,9 @@ from ai import contracts
 from ai.pipeline import verdict_logger
 
 
-def verdict(session, attention=False, ticker="AAP"):
+def verdict(session, starred=False, ticker="AAP"):
     return contracts.verdict_record(
-        "some_setup", ticker, session, {"verdict": "NO", "attention": attention},
+        "some_setup", ticker, session, {"verdict": "YES" if starred else "NO", "confidence": "high"},
         reviewed_at=f"{session}T22:00:00Z", captured_at=f"{session}T21:59:00Z", model="m", coaching_hash="h",
     )
 
@@ -42,7 +42,7 @@ def test_history_keeps_everything_while_the_dashboard_keeps_the_window(paths):
 
 
 def test_a_flag_stays_until_it_is_dismissed(paths):
-    flagged = verdict("2026-12-01", attention=True)
+    flagged = verdict("2026-12-01", starred=True)
     verdict_logger.log(flagged, **paths)
     for day in (2, 3, 4):
         verdict_logger.log(verdict(f"2026-12-0{day}"), **paths)

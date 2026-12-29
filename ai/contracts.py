@@ -145,9 +145,12 @@ def order_key(record: dict) -> tuple[str, str]:
 
 
 def in_review_queue(record: dict, dismissed: set[str] | frozenset = frozenset()) -> bool:
+    """A high-conviction entry (starred on the dashboard): a YES at high confidence, until dismissed. The
+    model's own `attention` field is logged but does not decide this."""
     return (
         record["kind"] == KIND_VERDICT
-        and record["result"].get("attention") is True
+        and record["result"].get("verdict") == "YES"
+        and record["result"].get("confidence") == "high"
         and record["id"] not in dismissed
     )
 

@@ -21,6 +21,14 @@ Decisions that change `SwingDeck_AI_Master_SPEC.md`. Where the two disagree, thi
 - Live since 2026-12-28 (`live_calls: true`). No call is made while it is false, or while a setup has fewer
   real labeled examples than configured. The stub folders are deleted.
 
+## Header count and star (2026-12-28)
+Replaces the count in spec 2.5 and what puts a verdict in the Review Queue (2.4, 2.5).
+- The header badge reads `AI <n>`: the names on the board that carry an AI flag. It adds a star and a second count
+  when there are high-conviction names, for example `AI 3 ★ 1`.
+- High conviction is a YES at high confidence. Only those enter the Review Queue, get the orange row flag and are
+  kept past the rolling window, until dismissed. A starred name can have left the board.
+- The model's `attention` field is still asked for and logged, and no longer drives the dashboard.
+
 ## Workflows (2026-12-28)
 - The AI review is its own workflow, **AI Eval** (`.github/workflows/ai_eval.yml`), not a second job inside
   Daily Eval as spec 2.6 has it. It starts when a refresh succeeds, and can be run by hand;

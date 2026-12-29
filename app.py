@@ -729,6 +729,8 @@ def render_setup_accordion(
     header_class = "sd-setup-header" if is_open else "sd-setup-header sd-setup-header-closed"
     if ai.with_entries:
         header_class += " sd-setup-header-ai"  # room for the AI badge
+    if ai.queued:
+        header_class += " sd-setup-header-ai-star"
     with st.container(key=f"sd_setup_header_{watchlist_id}_{setup.id}"):
         st.html(
             f'<div class="{header_class}">'
@@ -754,7 +756,8 @@ def render_setup_accordion(
             args=(open_key,),
         )
         if ai.with_entries:  # after the toggle, so it layers above it
-            ai_reviews.badge_button(ai, f"{watchlist_id}_{setup.id}", is_open)
+            flagged_rows = sum(r["ticker"] in ai.with_entries for r in results)
+            ai_reviews.badge_button(ai, f"{watchlist_id}_{setup.id}", is_open, flagged_rows)
 
     if not is_open:
         return

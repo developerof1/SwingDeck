@@ -3,9 +3,9 @@
 from ai import contracts
 
 
-def verdict(session, ticker="AAP", attention=False, setup="short_bursts"):
+def verdict(session, ticker="AAP", starred=False, setup="short_bursts"):
     return contracts.verdict_record(
-        setup, ticker, session, {"verdict": "NO", "attention": attention},
+        setup, ticker, session, {"verdict": "YES" if starred else "NO", "confidence": "high"},
         reviewed_at=f"{session}T22:00:00Z", captured_at=f"{session}T21:59:00Z", model="m", coaching_hash="h",
     )
 
@@ -30,10 +30,20 @@ def test_window_keeps_the_newest_three_verdicts_per_name():
 
 
 def test_an_undismissed_flag_outlives_the_window_until_dismissed():
-    flagged = verdict("2026-12-01", attention=True)
+    flagged = verdict("2026-12-01", starred=True)
     records = [flagged] + [verdict(f"2026-12-0{n}") for n in (2, 3, 4)]
     assert sessions(contracts.rolling_window(records)) == ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"]
     assert sessions(contracts.rolling_window(records, {flagged["id"]})) == ["2026-12-02", "2026-12-03", "2026-12-04"]
+
+
+def test_only_a_yes_at_high_confidence_is_starred():
+    def queued(answer, confidence, attention):
+        record = verdict("2026-12-01")
+        record["result"] = {"verdict": answer, "confidence": confidence, "attention": attention}
+        return contracts.in_review_queue(record)
+
+    assert queued("YES", "high", False)
+    assert not queued("YES", "medium", True) and not queued("YES", "low", True) and not queued("NO", "high", True)
 
 
 def test_errors_take_no_verdict_slot():
@@ -49,7 +59,7 @@ def test_a_later_verdict_clears_the_error():
 
 
 def test_window_is_stable_when_run_again():
-    records = [verdict(f"2026-12-0{n}", attention=n == 1) for n in (1, 2, 3, 4, 5)] + [error("2026-12-06")]
+    records = [verdict(f"2026-12-0{n}", starred=n == 1) for n in (1, 2, 3, 4, 5)] + [error("2026-12-06")]
     once = contracts.rolling_window(records)
     assert contracts.rolling_window(once) == once
 

@@ -31,11 +31,12 @@ def _watchlist_tickers(watchlist_id=WATCHLIST) -> list[str]:
 PRIMED, DEVELOPING, MONITORED, ERRORED, PLAIN = _watchlist_tickers()[:5]
 
 
-def verdict(ticker, session, *, setup=SB, attention=False, answer="NO", text=None, reviewed_at=None):
+def verdict(ticker, session, *, setup=SB, starred=False, answer="NO", text=None, reviewed_at=None):
     result = {
         "ticker": ticker,
-        "verdict": answer,
-        "attention": attention,
+        "verdict": "YES" if starred else answer,
+        "confidence": "high",
+        "attention": False,
         "rationale": f"Narrative {ticker} {session}" if text is None else text,
         "strongest_signal": "STRUCTURED-FIELD",
     }
@@ -53,7 +54,7 @@ def failure(ticker, session, reason=contracts.ERROR_API, *, setup=SB):
     )
 
 
-FLAGGED = verdict(PRIMED, "2026-12-05", attention=True, answer="YES")
+FLAGGED = verdict(PRIMED, "2026-12-05", starred=True)
 QUIET = verdict(MONITORED, "2026-12-03")
 FAILED = failure(ERRORED, "2026-12-04")
 
@@ -158,23 +159,34 @@ def test_no_log_means_no_badge_no_flags_and_no_dismissals_call(folder, store, mo
     assert "sd-setup-header-ai" not in page_html(at)
 
 
-def test_badge_counts_the_review_queue_of_its_own_setup_only(folder, store):
-    write_log(folder, FLAGGED, QUIET, verdict(DEVELOPING, "2026-12-05", attention=True))
+def test_badge_counts_the_flagged_rows_and_the_starred_names_of_its_own_setup(folder, store):
+    write_log(folder, FLAGGED, QUIET, verdict(DEVELOPING, "2026-12-05", starred=True))
     at = run_app(folder)
-    assert badge(at, SB).label == f"{ai_reviews.FLAG} 2"
+    assert badge(at, SB).label == f"{ai_reviews.FLAG} 3 {ai_reviews.STAR} 2"
     assert badge(at, MC) is None
 
 
-@pytest.mark.parametrize("record", [QUIET, FAILED], ids=["unflagged verdict", "error only"])
-def test_badge_shows_zero_when_there_are_entries_but_nothing_to_review(folder, store, record):
+@pytest.mark.parametrize("record", [QUIET, FAILED], ids=["unstarred verdict", "error only"])
+def test_badge_has_no_star_when_no_name_is_starred(folder, store, record):
     write_log(folder, record)
-    assert badge(run_app(folder)).label == f"{ai_reviews.FLAG} 0"
+    assert badge(run_app(folder)).label == f"{ai_reviews.FLAG} 1"
+
+
+def test_a_name_counts_once_however_many_entries_it_has(folder, store):
+    write_log(folder, verdict(PRIMED, "2026-12-04", starred=True), FLAGGED)
+    assert badge(run_app(folder)).label == f"{ai_reviews.FLAG} 1 {ai_reviews.STAR} 1"
+
+
+def test_a_starred_name_that_left_the_board_is_counted_by_the_star_only(folder, store):
+    gone = _watchlist_tickers()[5]  # in the watchlist, with no row in the results
+    write_log(folder, verdict(gone, "2026-12-05", starred=True))
+    assert badge(run_app(folder)).label == f"{ai_reviews.FLAG} 0 {ai_reviews.STAR} 1"
 
 
 def test_badge_and_flyout_follow_the_selected_watchlist(folder, store):
     outside = sorted(set(_watchlist_tickers()) - set(_watchlist_tickers("ai_trade_names")))[0]
-    write_log(folder, verdict(outside, "2026-12-05", attention=True))
-    assert badge(run_app(folder)).label == f"{ai_reviews.FLAG} 1"
+    write_log(folder, verdict(outside, "2026-12-05", starred=True))
+    assert badge(run_app(folder)).label.endswith(f"{ai_reviews.STAR} 1")
     assert badge(run_app(folder, "ai_trade_names")) is None
 
 
@@ -266,7 +278,7 @@ def test_only_verdicts_get_thumbs_and_only_the_queue_gets_dismiss(folder, store)
 
 
 def test_a_row_flag_opens_the_flyout_for_that_ticker(folder, store):
-    write_log(folder, FLAGGED, verdict(DEVELOPING, "2026-12-05", attention=True), QUIET)
+    write_log(folder, FLAGGED, verdict(DEVELOPING, "2026-12-05", starred=True), QUIET)
     at = run_app(folder)
     ok(at.button(key=f"sd_aiflag_on_{SB}_{PRIMED}").click().run())
     everything = tab_text(at, ai_reviews.TAB_ALL)
@@ -282,7 +294,7 @@ def test_dismiss_saves_and_the_badge_and_flag_follow(folder, store):
 
     assert dismissed(store) == [FLAGGED["id"]]
     assert store.writes[-1][1] == f"[user-data] dismiss AI verdict {PRIMED} ({SB})"
-    assert badge(at).label == f"{ai_reviews.FLAG} 0"
+    assert badge(at).label == f"{ai_reviews.FLAG} 1"
     assert keys(at, "sd_aiflag_") == [f"sd_aiflag_off_{SB}_{PRIMED}"]
     assert feedback(store) == []
 
@@ -294,11 +306,11 @@ def test_dismiss_saves_and_the_badge_and_flag_follow(folder, store):
 def test_a_stored_dismissal_applies_on_load(folder, store):
     store.files[contracts.DISMISSALS_PATH] = (contracts.add_dismissal(contracts.empty_dismissals(), FLAGGED["id"]), 1)
     write_log(folder, FLAGGED)
-    assert badge(run_app(folder)).label == f"{ai_reviews.FLAG} 0"
+    assert badge(run_app(folder)).label == f"{ai_reviews.FLAG} 1"
 
 
 def test_an_old_flagged_verdict_leaves_the_window_once_dismissed(folder, store):
-    old = verdict(PRIMED, "2026-12-01", attention=True)
+    old = verdict(PRIMED, "2026-12-01", starred=True)
     newer = [verdict(PRIMED, f"2026-12-0{day}") for day in (2, 3, 4)]
     write_log(folder, old, *newer)
     at = run_app(folder)
@@ -332,7 +344,7 @@ def test_a_failed_dismiss_changes_nothing_and_says_why(folder, store):
     ok(badge(at).click().run())
     store.fail_next_write = StoreError("GitHub unreachable: boom")
     ok(at.button(key=f"sd_ai_dismiss_{FLAGGED['id']}").click().run())
-    assert dismissed(store) == [] and badge(at).label == f"{ai_reviews.FLAG} 1"
+    assert dismissed(store) == [] and badge(at).label == f"{ai_reviews.FLAG} 1 {ai_reviews.STAR} 1"
     assert "Couldn't save the dismissal" in at.session_state[ai_reviews.MESSAGE_KEY][2]
 
 
@@ -360,10 +372,10 @@ def test_an_unreadable_log_is_reported_and_the_dashboard_still_renders(folder, s
 
 def test_model_text_cannot_inject_html_or_markdown(folder, store):
     hostile = '<img src=x onerror=alert(1)><script>x</script> [click](http://evil.example) ![i](http://evil.example/i)'
-    write_log(folder, verdict(PRIMED, "2026-12-05", attention=True, text=hostile, answer="<b>YES</b>"))
+    write_log(folder, verdict(PRIMED, "2026-12-05", text=hostile, answer="<b>YES</b>"))
     at = run_app(folder)
     ok(badge(at).click().run())
-    entry = tab_text(at, ai_reviews.TAB_QUEUE)[0]
+    entry = tab_text(at, ai_reviews.TAB_ALL)[0]
     assert "<img" not in entry and "<script" not in entry and "<b>" not in entry
     assert "&lt;img" in entry and f"{PRIMED} · 12/5 · ?" in entry
     # Markdown is only dangerous where it is parsed: the text must reach no markdown element.
