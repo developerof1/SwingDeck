@@ -1,9 +1,6 @@
 {
   "night_key": "2026-12-29",
   "remaining": [
-    "CSX",
-    "CTSH",
-    "CVS",
     "D",
     "DAR",
     "DASH",
@@ -127,5 +124,5 @@
   ],
   "total": 258,
   "rotation_cursor": 239,
-  "last_batch_at": "2026-12-29T16:17+00:00"
+  "last_batch_at": "2026-12-29T16:38+00:00"
 }
