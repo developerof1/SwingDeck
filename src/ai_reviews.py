@@ -96,7 +96,8 @@ div[class*="st-key-sd_ai_badge_"] button:hover {
     }
 }
 /* The flag's column (the middle one of a list row's three) is a small share of the row, narrower than the
-   flag on a mid-sized window. It keeps a minimum, and the text column gives up the difference. */
+   flag on a mid-sized window. It keeps a minimum, and the text column gives up the difference. The minimum
+   leaves slack: a device without Arial Black draws "AI" in a wider font. */
 @media (min-width: 641px) {
     div[data-testid="stHorizontalBlock"]:has(.sd-row-top):has(> div[data-testid="stColumn"]:nth-child(3)) {
         flex-wrap: nowrap !important;
@@ -105,7 +106,7 @@ div[class*="st-key-sd_ai_badge_"] button:hover {
         min-width: 0 !important;
     }
     div[data-testid="stHorizontalBlock"]:has(.sd-row-top) > div[data-testid="stColumn"]:nth-child(2):nth-last-child(2) {
-        min-width: 2.1rem !important;
+        min-width: 2.75rem !important;
     }
 }
 /* The "AI" indicator itself (the bold part of a badge or flag label): wide, heavy and amber, about the
@@ -132,6 +133,11 @@ div[class*="st-key-sd_aiflag_"] button {
     min-height: unset !important;
     border: 1px solid transparent !important;
     border-radius: 6px !important;
+}
+/* Streamlit cuts a button label that does not fit down to "A..", so this one is never truncated. */
+div[class*="st-key-sd_aiflag_"] button [data-testid="stMarkdownContainer"] {
+    overflow: visible !important;
+    text-overflow: clip !important;
 }
 div[class*="st-key-sd_aiflag_on_"] button {
     background: rgba(245, 158, 11, 0.28) !important;
