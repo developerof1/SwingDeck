@@ -8,7 +8,9 @@ Logs (on `main`, written only by the pipeline), one JSON object per line, oldest
 
 A record:
     {"schema": 1, "id": ..., "kind": "verdict" | "error", "setup": ..., "ticker": ...,
-     "session": "YYYY-MM-DD",          # evaluated_session of the Primed row
+     "session": "YYYY-MM-DD",          # evaluated_session of the reviewed row
+     "status": "primed" | "developing" | "other",  # the row's board group at review time; absent on
+                                       # records written before 2026-12-30, which were Primed or forced
      "reviewed_at": "YYYY-MM-DDTHH:MM:SSZ",
      "model": ...,                     # the one that answered; on an error, the last one asked
      "coaching_hash": ...,
@@ -74,8 +76,11 @@ def load_config(path: str = CONFIG_PATH) -> dict:
 # --- records ---------------------------------------------------------------------------------
 
 
-def _record(kind: str, setup: str, ticker: str, session: str, reviewed_at: str, model: str, coaching_hash: str) -> dict:
-    return {
+def _record(
+    kind: str, setup: str, ticker: str, session: str, reviewed_at: str, model: str, coaching_hash: str,
+    status: str | None,
+) -> dict:
+    record = {
         "schema": SCHEMA,
         "id": f"{setup}|{ticker}|{session}|{reviewed_at}",
         "kind": kind,
@@ -86,13 +91,15 @@ def _record(kind: str, setup: str, ticker: str, session: str, reviewed_at: str, 
         "model": model,
         "coaching_hash": coaching_hash,
     }
+    return {**record, "status": status} if status else record
 
 
 def verdict_record(
     setup: str, ticker: str, session: str, result: dict, *,
     reviewed_at: str, captured_at: str, model: str, coaching_hash: str, primary_error: dict | None = None,
+    status: str | None = None,
 ) -> dict:
-    record = _record(KIND_VERDICT, setup, ticker, session, reviewed_at, model, coaching_hash)
+    record = _record(KIND_VERDICT, setup, ticker, session, reviewed_at, model, coaching_hash, status)
     fallback = {"primary_error": primary_error} if primary_error else {}
     return {**record, **fallback, "captured_at": captured_at, "result": result}
 
@@ -100,8 +107,9 @@ def verdict_record(
 def error_record(
     setup: str, ticker: str, session: str, reason: str, detail: str, *,
     reviewed_at: str, attempt: int, model: str, coaching_hash: str, primary_error: dict | None = None,
+    status: str | None = None,
 ) -> dict:
-    record = _record(KIND_ERROR, setup, ticker, session, reviewed_at, model, coaching_hash)
+    record = _record(KIND_ERROR, setup, ticker, session, reviewed_at, model, coaching_hash, status)
     fallback = {"primary_error": primary_error} if primary_error else {}
     return {**record, **fallback, "error": {"reason": reason, "detail": detail, "attempt": attempt}}
 

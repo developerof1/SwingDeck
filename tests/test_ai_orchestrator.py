@@ -20,6 +20,7 @@ BACKUP = {
 }
 CONFIG = {
     "behavior": "flag", "live_calls": True, "setups": [SETUP, "not_coached"], "run_tries": 3, "examples": 0,
+    "groups": ["primed", "developing"],
     "primary": PRIMARY, "backup": None, "run_minutes": 18,
 }
 
@@ -34,7 +35,7 @@ def repo(tmp_path):
         os.makedirs(tmp_path / folder)
     for name, text in (("preamble.md", "A1"), ("output_format.md", "A3"), (f"{SETUP}/task.md", "A2")):
         (tmp_path / "coaching" / name).write_text(text)
-    write_watchlist(tmp_path, "one", [row("AAA"), row("BBB"), row("CCC", group="developing")])
+    write_watchlist(tmp_path, "one", [row("AAA"), row("BBB"), row("CCC", group="other")])
     return tmp_path
 
 
@@ -74,7 +75,7 @@ def run(repo, config=CONFIG, engine=None, post=orchestrator.fake_post, timing=No
     return names, records, reasons
 
 
-def test_only_primed_names_of_coached_setups_are_reviewed_once_per_session(repo):
+def test_only_listed_groups_of_coached_setups_are_reviewed_once_per_session(repo):
     names, records, _ = run(repo)
     assert [n.ticker for n in names] == ["AAA", "BBB"]
     assert [r["kind"] for r in records] == ["verdict", "verdict"]
@@ -82,6 +83,27 @@ def test_only_primed_names_of_coached_setups_are_reviewed_once_per_session(repo)
 
     write_watchlist(repo, "one", [row("AAA", session="2026-12-24")])
     assert [(n.ticker, n.session) for n in run(repo)[0]] == [("AAA", "2026-12-24")]
+
+
+def test_primed_goes_before_developing_and_each_record_says_which(repo):
+    write_watchlist(repo, "one", [row("AAA", group="developing"), row("BBB"), row("CCC", group="other")])
+    names, records, _ = run(repo)
+    assert [n.ticker for n in names] == ["BBB", "AAA"]
+    assert [(r["ticker"], r["status"]) for r in records] == [("BBB", "primed"), ("AAA", "developing")]
+
+    write_watchlist(repo, "one", [row("AAA", session="2026-12-24")])  # now Primed: reviewed again
+    assert [(r["ticker"], r["status"]) for r in run(repo)[1]] == [("AAA", "primed")]
+
+
+def test_a_group_left_out_of_the_config_is_not_reviewed(repo):
+    write_watchlist(repo, "one", [row("AAA", group="developing"), row("BBB")])
+    assert [n.ticker for n in run(repo, config={**CONFIG, "groups": ["primed"]})[0]] == ["BBB"]
+
+
+def test_a_failed_review_records_the_status_too(repo):
+    write_watchlist(repo, "one", [row("AAA", group="developing")])
+    _, records, _ = run(repo, engine=Engine(fail={"AAA"}))
+    assert [(r["kind"], r["status"]) for r in records] == [("error", "developing")]
 
 
 def test_a_ticker_in_two_watchlists_is_reviewed_once_at_its_newer_session(repo):

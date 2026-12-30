@@ -6,7 +6,7 @@ Decisions that change `SwingDeck_AI_Master_SPEC.md`. Where the two disagree, thi
 - GitHub Actions, not Codespaces.
 - The pipeline is setup-agnostic: no pipeline code names a setup. A setup is active when it is listed in
   `ai/config.yaml` and `ai/coaching/<id>/task.md` exists. Only Short Bursts is active.
-- One verdict per trading session while a name stays Primed. Pending names are all Primed rows in
+- One verdict per trading session while a name stays Primed or Developing. Pending names are all such rows in
   `results/*.json` not yet reviewed for their `evaluated_session`, not only the current batch.
 
 ## Model
@@ -20,6 +20,14 @@ Decisions that change `SwingDeck_AI_Master_SPEC.md`. Where the two disagree, thi
 - The number of few-shot examples is config.
 - Live since 2026-12-28 (`live_calls: true`). No call is made while it is false, or while a setup has fewer
   real labeled examples than configured. The stub folders are deleted.
+
+## Developing names (2026-12-30)
+Extends "reviews every Primed name" (spec 1, 2.6).
+- Developing names are reviewed too. `groups` in `ai/config.yaml` lists the board groups reviewed, in queue
+  order: all Primed names go before any Developing one.
+- Each new record carries `status` (`primed`, `developing`, or `other` for a hand-run Monitored name): the
+  board group when it was picked. The model is not told it.
+- A verdict never changes a status. The prompt, the header badge and the star treat both groups alike.
 
 ## Header count and star (2026-12-28)
 Replaces the count in spec 2.5 and what puts a verdict in the Review Queue (2.4, 2.5).

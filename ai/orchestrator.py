@@ -1,11 +1,11 @@
-"""Reviews every Primed name that has no verdict yet for its session (spec 2.6): four chart
-screenshots, the primary model and, only if every try of it fails, the backup, then one log line. Runs
+"""Reviews every name in the configured board groups (Primed, then Developing) that has no verdict yet for
+its session (spec 2.6): four chart screenshots, the primary model and, only if every try of it fails, the backup, then one log line. Runs
 after the hourly refresh job; it only reads results/ and writes ai/logs/, so nothing here can change or
 delay a screening result.
 
     python -m ai.orchestrator --pending                 how many names would be reviewed now
     python -m ai.orchestrator                           review them
-    python -m ai.orchestrator --tickers AAP,ALB         review these again, Primed or not
+    python -m ai.orchestrator --tickers AAP,ALB         review these again, whatever their status
     python -m ai.orchestrator --dry-run --log-dir DIR   real screenshots, a fake model, logs in DIR
 
 A failed name is left for the next hourly run, up to `run_tries` runs per (setup, ticker, session). So are
@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 
 from ai import contracts
 from ai.pipeline import board_integration, inference, verdict_logger
-from src.status_groups import GROUP_PRIMED, normalize_group
+from src.status_groups import normalize_group
 from src.user_store import USER_DATA_BRANCH
 from src.watchlist_store import discover_watchlists
 
@@ -38,6 +38,7 @@ class Name:
     ticker: str
     session: str
     attempt: int = 1
+    status: str = ""  # the row's board group when picked: primed, developing or other (Monitored)
 
 
 def active_setups(config: dict, coaching_dir: str = contracts.COACHING_DIR) -> list[str]:
@@ -66,10 +67,12 @@ def screened_rows(setup_ids: list[str], root: str = ROOT) -> dict[tuple[str, str
 
 
 def pending_names(
-    rows: dict[tuple[str, str], dict], history: list[dict], run_tries: int, forced: set[str] | None = None
+    rows: dict[tuple[str, str], dict], history: list[dict], run_tries: int, groups: list[str],
+    forced: set[str] | None = None,
 ) -> list[Name]:
-    """Primed names with no verdict for their session and tries left. `forced` (upper-case tickers)
-    replaces both conditions: exactly those names, whatever their status or history."""
+    """Names in `groups` with no verdict for their session and tries left, in the order of `groups`.
+    `forced` (upper-case tickers) replaces the conditions: exactly those names, whatever their status
+    or history."""
     done: set[tuple[str, str, str]] = set()
     failures: dict[tuple[str, str, str], int] = {}
     for record in history:
@@ -82,12 +85,13 @@ def pending_names(
     names = []
     for (setup_id, ticker), row in sorted(rows.items()):
         key = (setup_id, ticker, row["evaluated_session"])
+        status = normalize_group(row.get("ui_group"))
         if forced is not None:
             if ticker.upper() not in forced:
                 continue
-        elif normalize_group(row.get("ui_group")) != GROUP_PRIMED or key in done or failures.get(key, 0) >= run_tries:
+        elif status not in groups or key in done or failures.get(key, 0) >= run_tries:
             continue
-        names.append(Name(*key, attempt=failures.get(key, 0) + 1))
+        names.append(Name(*key, attempt=failures.get(key, 0) + 1, status=status))
     return names
 
 
@@ -99,7 +103,8 @@ def plan(
     `dry_run`, a setup is reviewed only when live calls are on and its coaching has no blockers."""
     setup_ids = active_setups(config, coaching_dir)
     history = contracts.read_records(history_path)
-    waiting = pending_names(screened_rows(setup_ids, root), history, config["run_tries"], tickers)
+    groups = config["groups"]
+    waiting = pending_names(screened_rows(setup_ids, root), history, config["run_tries"], groups, tickers)
 
     names, coachings, reasons = [], {}, []
     for setup_id in setup_ids:
@@ -115,6 +120,8 @@ def plan(
             continue
         coachings[setup_id] = coaching
         names += mine
+    # Across setups too, so a run that ends early has spent its time on the first group.
+    names.sort(key=lambda n: groups.index(n.status) if n.status in groups else len(groups))
     return names, coachings, reasons
 
 
@@ -182,7 +189,8 @@ def review_names(
                 )
             record = contracts.verdict_record(
                 name.setup, name.ticker, name.session, result,
-                reviewed_at=_now(), captured_at=captured_at, model=model, primary_error=primary_error, **common,
+                reviewed_at=_now(), captured_at=captured_at, model=model, primary_error=primary_error,
+                status=name.status, **common,
             )
             print(f"{name.setup} {name.ticker} {name.session}: {result['verdict']} ({model})")
         except Exception as exc:  # noqa: BLE001 - one name's failure must not cost the others
@@ -196,7 +204,7 @@ def review_names(
             record = contracts.error_record(
                 name.setup, name.ticker, name.session, reason, detail[:300],
                 reviewed_at=_now(), attempt=name.attempt, model=getattr(exc, "model", config["primary"]["model"]),
-                primary_error=getattr(exc, "primary_error", None), **common,
+                primary_error=getattr(exc, "primary_error", None), status=name.status, **common,
             )
             print(f"::warning::AI review of {name.ticker} failed ({reason}, try {name.attempt})")
         verdict_logger.log(record, history_path=history_path, dashboard_path=dashboard_path, dismissed_ids=dismissed)
@@ -262,7 +270,7 @@ def _github_output(**values) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--pending", action="store_true", help="only report what would be reviewed")
-    parser.add_argument("--tickers", default="", help="comma-separated tickers to review again, Primed or not")
+    parser.add_argument("--tickers", default="", help="comma-separated tickers to review again, whatever their status")
     parser.add_argument("--dry-run", action="store_true", help="real screenshots, no model call")
     parser.add_argument("--log-dir", help="where a dry run writes its logs")
     args = parser.parse_args(argv)

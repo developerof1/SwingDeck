@@ -1,6 +1,6 @@
 name: AI Eval
 
-# AI chart review of Primed names (docs/SwingDeck_AI_Master_SPEC.md 2.6). It runs after each Daily Eval,
+# AI chart review of Primed and Developing names (docs/SwingDeck_AI_Master_SPEC.md 2.6). It runs after each Daily Eval,
 # reads what that run committed and writes only ai/logs/, so its failure never affects the screening results.
 # It can also be run by hand, which needs no refresh.
 on:
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       ai_tickers:
-        description: "Comma-separated tickers for the AI review to do again, Primed or not. Leave blank normally."
+        description: "Comma-separated tickers for the AI review to do again, whatever their status. Leave blank normally."
         required: false
         default: ""
 

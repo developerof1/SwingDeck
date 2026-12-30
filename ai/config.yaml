@@ -3,6 +3,7 @@ ai:
   behavior: flag          # V1 flags only, never changes a status ("demote" is not built)
   live_calls: true        # false stops every model call
   setups: [short_bursts]  # a listed setup is active only if ai/coaching/<id>/task.md exists
+  groups: [primed, developing]  # board groups reviewed, first in line first; remove one to stop reviewing it
 
   # Each name goes to `primary` first. `backup` is asked only after every try of the primary has failed.
   # `api` is openai (any OpenAI-compatible endpoint) or anthropic (Anthropic's own SDK).
