@@ -1,7 +1,7 @@
 {
   "setups": {
     "momentum_continuation": {
-      "generated_at": "2026-12-30T12:00+00:00",
+      "generated_at": "2026-12-30T15:24+00:00",
       "evaluated_session": "2026-12-29",
       "results": [
         {
@@ -3604,7 +3604,7 @@
       "errors": []
     },
     "short_bursts": {
-      "generated_at": "2026-12-30T12:00+00:00",
+      "generated_at": "2026-12-30T15:24+00:00",
       "evaluated_session": "2026-12-29",
       "results": [
         {
@@ -4293,8 +4293,8 @@
             "sb_cpr_pass": null,
             "macd_hist_pass": null,
             "sb_qqq_weak": false,
-            "sb_qqq_below_ema21_pct": -1.6826995306534676,
-            "sb_qqq_today_below_ema21_pct": -1.6826995306534676,
+            "sb_qqq_below_ema21_pct": -1.6826995306534502,
+            "sb_qqq_today_below_ema21_pct": -1.6826995306534502,
             "sb_qqq_display": "neutral",
             "ema_confluence_promoted": false,
             "sb_status": "MONITORED"
@@ -4391,8 +4391,8 @@
             "sb_cpr_pass": null,
             "macd_hist_pass": null,
             "sb_qqq_weak": false,
-            "sb_qqq_below_ema21_pct": -1.6826995306534676,
-            "sb_qqq_today_below_ema21_pct": -1.6826995306534676,
+            "sb_qqq_below_ema21_pct": -1.6826995306534502,
+            "sb_qqq_today_below_ema21_pct": -1.6826995306534502,
             "sb_qqq_display": "neutral",
             "ema_confluence_promoted": false,
             "sb_status": "MONITORED"
