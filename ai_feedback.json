@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "entries": [
+    {
+      "entry_id": "short_bursts|TER|2026-12-28|2026-12-30T18:01:43Z",
+      "setup": "short_bursts",
+      "ticker": "TER",
+      "session": "2026-12-28",
+      "ai_verdict": "NO",
+      "direction": "up",
+      "note": "",
+      "submitted_at": "2026-12-31T01:21:30Z"
+    }
+  ]
+}
