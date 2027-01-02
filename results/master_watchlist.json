@@ -1,7 +1,7 @@
 {
   "setups": {
     "momentum_continuation": {
-      "generated_at": "2027-01-01T23:53+00:00",
+      "generated_at": "2027-01-02T02:03+00:00",
       "evaluated_session": "2026-12-31",
       "results": [
         {
@@ -12157,9 +12157,9 @@
             "l3_mo_ok": true,
             "l3_score": 2,
             "d_K": 10.476576132204139,
-            "d_D": 32.32246722520987,
+            "d_D": 32.322467225209884,
             "d_K_prev": 30.66223894981872,
-            "d_D_prev": 46.586307843344024,
+            "d_D_prev": 46.58630784334403,
             "d_cross_up": false
           }
         },
@@ -12286,7 +12286,7 @@
           "macd_turning": false,
           "diagnostics": {
             "close": 49.09,
-            "atr_14": 1.407740308067792,
+            "atr_14": 1.4077403080677924,
             "l1_slope_pass": true,
             "l1_r2_pass": false,
             "l1_mroll": false,
@@ -12311,7 +12311,7 @@
             "pb_ref_high": 52.95,
             "pb_dip": false,
             "pb_active": true,
-            "pb_depth_atr": 2.7419830048754386,
+            "pb_depth_atr": 2.7419830048754377,
             "sup_n_valid_zones": 5,
             "sup_at_support": true,
             "sup_zone_bottom": 48.358064922983054,
@@ -13479,10 +13479,10 @@
             "mo_computable": true,
             "l3_mo_ok": true,
             "l3_score": 4,
-            "d_K": 42.21737700055651,
-            "d_D": 56.618445676119855,
-            "d_K_prev": 56.846900026055,
-            "d_D_prev": 66.41743256081912,
+            "d_K": 42.21737700055652,
+            "d_D": 56.618445676119826,
+            "d_K_prev": 56.84690002605501,
+            "d_D_prev": 66.4174325608191,
             "d_cross_up": false
           }
         },
@@ -13611,7 +13611,7 @@
           "macd_turning": null,
           "diagnostics": {
             "close": 13.98,
-            "atr_14": 0.47494616722321126,
+            "atr_14": 0.4749461672232113,
             "l1_slope_pass": false,
             "l1_r2_pass": false,
             "l1_mroll": false,
@@ -13636,13 +13636,13 @@
             "pb_ref_high": 14.78,
             "pb_dip": false,
             "pb_active": false,
-            "pb_depth_atr": 1.6844014231701792,
+            "pb_depth_atr": 1.684401423170179,
             "sup_n_valid_zones": 3,
             "sup_at_support": false,
             "sup_zone_bottom": 13.411745262670673,
             "sup_zone_top": 13.768254737329327,
             "sup_zone_touches": 3,
-            "sup_cancel_level": 12.938726313353369,
+            "sup_cancel_level": 12.938726313353367,
             "sup_broken": false,
             "l3_eval": false,
             "l3_tier": null,
@@ -14564,9 +14564,9 @@
             "l1_r5_cut": false,
             "wk_ema21": 224.02190746596108,
             "mo_K": 86.36789151679318,
-            "mo_D": 85.6350350011091,
-            "mo_Kmax4": 88.68245140759056,
-            "mo_Dmax4": 85.6350350011091,
+            "mo_D": 85.63503500110913,
+            "mo_Kmax4": 88.68245140759058,
+            "mo_Dmax4": 85.63503500110913,
             "l2_knife_guard": null,
             "stoch_pt_now": null,
             "rsi_pt_now": null,
@@ -14606,15 +14606,15 @@
             "l3_rsivalley_prev": 66.15986699833303,
             "l3_rsi_hl": false,
             "l3_rsi_regime": false,
-            "mo_K_prev": 88.68245140759056,
-            "mo_D_prev": 79.47725800235702,
+            "mo_K_prev": 88.68245140759058,
+            "mo_D_prev": 79.47725800235703,
             "mo_computable": true,
             "l3_mo_ok": false,
             "l3_score": 1,
             "d_K": 78.64744985329008,
             "d_D": 58.7882004994899,
             "d_K_prev": 58.60383074192705,
-            "d_D_prev": 38.815046681256966,
+            "d_D_prev": 38.81504668125695,
             "d_cross_up": false
           }
         },
@@ -14876,7 +14876,7 @@
             "l3_provisional": true,
             "l3_turn_level": 40.412296176498,
             "l3_exit_level": null,
-            "l3_gap_level": -18.49332938557115,
+            "l3_gap_level": -18.493329385571137,
             "l3_strong": false,
             "l3_kvalley_now": null,
             "l3_kvalley_prev": null,
@@ -22091,7 +22091,7 @@
       "errors": []
     },
     "short_bursts": {
-      "generated_at": "2027-01-01T23:53+00:00",
+      "generated_at": "2027-01-02T02:03+00:00",
       "evaluated_session": "2026-12-31",
       "results": [
         {
