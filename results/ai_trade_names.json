@@ -1,7 +1,7 @@
 {
   "setups": {
     "momentum_continuation": {
-      "generated_at": "2027-01-02T09:21+00:00",
+      "generated_at": "2027-01-02T16:28+00:00",
       "evaluated_session": "2026-12-31",
       "results": [
         {
@@ -3593,10 +3593,10 @@
             "mo_computable": true,
             "l3_mo_ok": true,
             "l3_score": null,
-            "d_K": 28.750687665658088,
-            "d_D": 54.36323172789417,
-            "d_K_prev": 54.35799615718698,
-            "d_D_prev": 72.81994285887532,
+            "d_K": 28.750687665658077,
+            "d_D": 54.363231727894224,
+            "d_K_prev": 54.35799615718697,
+            "d_D_prev": 72.81994285887536,
             "d_cross_up": false
           }
         }
@@ -3604,7 +3604,7 @@
       "errors": []
     },
     "short_bursts": {
-      "generated_at": "2027-01-02T09:21+00:00",
+      "generated_at": "2027-01-02T16:28+00:00",
       "evaluated_session": "2026-12-31",
       "results": [
         {
