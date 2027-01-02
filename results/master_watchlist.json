@@ -1,7 +1,7 @@
 {
   "setups": {
     "momentum_continuation": {
-      "generated_at": "2027-01-02T02:03+00:00",
+      "generated_at": "2027-01-02T09:21+00:00",
       "evaluated_session": "2026-12-31",
       "results": [
         {
@@ -13328,7 +13328,7 @@
           "macd_turning": false,
           "diagnostics": {
             "close": 17.09,
-            "atr_14": 0.6651865146988951,
+            "atr_14": 0.6651865146988952,
             "l1_slope_pass": true,
             "l1_r2_pass": false,
             "l1_mroll": true,
@@ -13353,7 +13353,7 @@
             "pb_ref_high": 19.36,
             "pb_dip": false,
             "pb_active": false,
-            "pb_depth_atr": 3.4125766981724563,
+            "pb_depth_atr": 3.412576698172456,
             "sup_n_valid_zones": 3,
             "sup_at_support": false,
             "sup_zone_bottom": null,
@@ -14365,7 +14365,7 @@
           "macd_turning": false,
           "diagnostics": {
             "close": 5.32,
-            "atr_14": 0.2955860619583827,
+            "atr_14": 0.2955860619583828,
             "l1_slope_pass": true,
             "l1_r2_pass": false,
             "l1_mroll": false,
@@ -14390,7 +14390,7 @@
             "pb_ref_high": 6.9,
             "pb_dip": true,
             "pb_active": true,
-            "pb_depth_atr": 5.345312933674314,
+            "pb_depth_atr": 5.345312933674312,
             "sup_n_valid_zones": 4,
             "sup_at_support": true,
             "sup_zone_bottom": 5.006336042610404,
@@ -15218,7 +15218,7 @@
           "macd_turning": null,
           "diagnostics": {
             "close": 2.52,
-            "atr_14": 0.2036202430234093,
+            "atr_14": 0.20362024302340934,
             "l1_slope_pass": false,
             "l1_r2_pass": false,
             "l1_mroll": false,
@@ -15243,7 +15243,7 @@
             "pb_ref_high": 3.26,
             "pb_dip": true,
             "pb_active": true,
-            "pb_depth_atr": 3.634216269523484,
+            "pb_depth_atr": 3.6342162695234834,
             "sup_n_valid_zones": 3,
             "sup_at_support": false,
             "sup_zone_bottom": null,
@@ -22091,7 +22091,7 @@
       "errors": []
     },
     "short_bursts": {
-      "generated_at": "2027-01-02T02:03+00:00",
+      "generated_at": "2027-01-02T09:21+00:00",
       "evaluated_session": "2026-12-31",
       "results": [
         {
